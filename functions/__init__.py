@@ -10,10 +10,20 @@ Layout mirrors the MATLAB plugin:
     functions/          one module per MATLAB function (same names, snake_case)
     tests/              parity and unit tests against the MATLAB reference output
 
-Validated building blocks reused from the HEP_neurofeedback project (do NOT
-reimplement here -- they are imported from their canonical file):
-    get_rr, resolve_polarity   <- get_rr_v25.py     (validated vs 277,320 reference peaks)
-    clean_rr, qrs_bandpass     <- rr_cleaning_v25.py (validated vs 70 reference files, 100.0000%)
+Heart signal (ported from main, v1.7 in development; parity with MATLAB on the
+sample data, 64 ds003838 ECG and PPG recordings and 48 MIT-BIH records in
+tests/test_heart_parity.py and tests/test_sqi_parity.py):
+    get_rr         beats of an ECG (Pan-Tompkins) or PPG (pulse onsets)
+    clean_rr       NN series: limits, ectopic beats (Lipponen & Tarvainen), gaps
+    rr_alternation share of short-long alternating beats
+    get_sqi_ecg    ECG signal quality (bSQI: agreement with get_rwave3, 10-s windows)
+    get_sqi_ppg    PPG signal quality per beat (Li & Clifford templates)
+    rpeak_qa       R-peak QA report (beats on the wrong wave)
+    process_heart  the heart block of brainbeats_process (best channel kept)
+
+HRV (parity in tests/test_hrv_parity.py and tests/test_coherence_parity.py):
+    get_hrv_features   time, frequency (with heart rhythm coherence), nonlinear
+    get_hrv_coherence  heart rhythm coherence (HeartMath coherence score and ratio)
 """
 from __future__ import annotations
 
@@ -32,3 +42,13 @@ from .get_hrv_features import get_hrv_features  # noqa: E401
 from .get_eeg_features import get_eeg_features  # noqa: E401
 from .extract_features import extract_features  # noqa: E401
 from .run_features import run_features, pop_run_features  # noqa: E401
+from .get_rr import get_rr  # noqa: E401
+from .clean_rr import clean_rr  # noqa: E401
+from .rr_alternation import rr_alternation  # noqa: E401
+from .process_heart import process_heart  # noqa: E401
+from .get_rwave3 import get_rwave3  # noqa: E401
+from .get_sqi_ecg import get_sqi_ecg  # noqa: E401
+from .get_sqi_ppg import get_sqi_ppg  # noqa: E401
+from .rpeak_qa import rpeak_qa  # noqa: E401
+from .get_hrv_coherence import get_hrv_coherence  # noqa: E401
+from .bb_fuzzy_fractal import bb_fuzzy_fractal  # noqa: E401

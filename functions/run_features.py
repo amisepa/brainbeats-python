@@ -13,25 +13,19 @@ import numpy as np
 
 from .get_eeg_features import get_eeg_features
 from .get_hrv_features import get_hrv_features
+from .mlmath import round_dec
 
 __all__ = ['run_features', 'pop_run_features']
-
-
-def _clean_rr_series(rr, art_thresh=1.25, ectopic_thresh=0.85):
-    """Drop RR intervals outside [1-art-thresh, 1+art-thresh] x median.
-    (Same filter as brainbeats_process.m before the HRV features.)"""
-    rr = np.asarray(rr, float).ravel()
-    valid = np.isfinite(rr) & (rr > 0.3) & (rr < 3.0)
-    rr = rr[valid]
-    med = float(np.median(rr))
-    ok = (rr > med * (1 - art_thresh)) & (rr < med * (1 + art_thresh))
-    return rr[ok]
 
 
 def run_features(ECG=None, EEG=None, NN=None, NN_times=None, params=None):
     """Compute HRV and/or EEG features.
 
-    ECG: (1 x n) ECG signal uV; NN/NN_times override ECG (pre-detected RR).
+    ECG: (n_channels x n) heart signal(s), ECG or PPG ('heart_signal',
+         default 'ecg'): beats, SQI and RR cleaning as brainbeats_process
+         (process_heart; the channel with the fewest abnormal beats is kept).
+    NN/NN_times: NN intervals and their times (s) instead, taken as clean
+         (as 'heart_signal' 'rr' in MATLAB: no cleaning).
     EEG: (nEEG x n) data uV; params: dict with keys:
       fs (REQUIRED), chanlocs (for EEG asymmetry), hrv_time, hrv_frequency,
       hrv_nonlinear, hrv_spec ('LombScargle_norm'/'LombScargle'/'welch'/
@@ -48,22 +42,30 @@ def run_features(ECG=None, EEG=None, NN=None, NN_times=None, params=None):
     Features = {}
     if (params.get('hrv_time') or params.get('hrv_frequency')
             or params.get('hrv_nonlinear')):
-        fs = params.get('fs') or params.get('ecg_fs')
         if NN is None:
             if ECG is None:
-                raise ValueError('run_features: HRV needs ECG or NN input.')
-            from ._sources import load_module            # validated assets
-            get_rr = load_module('get_rr_v25.py').get_rr
+                raise ValueError('run_features: HRV needs a heart signal or NN input.')
+            fs = params.get('ecg_fs') or params.get('fs')
             if not fs:
-                fs = 250
-            r_peaks, info = get_rr(np.asarray(ECG, float).ravel(), fs,
-                                   drop_first=False)
-            NN = np.diff(r_peaks) / fs
-            NN_times = r_peaks[1:] / fs
+                raise ValueError("run_features: params['fs'] is required.")
+            from .process_heart import process_heart
+            ECG = np.atleast_2d(np.asarray(ECG, float))
+            labels = params.get('heart_channels')
+            if labels is None or np.size(labels) != ECG.shape[0]:
+                labels = [f'heart{i + 1}' for i in range(ECG.shape[0])]
+            hp = dict(params)
+            hp.setdefault('heart_signal', 'ecg')
+            heart = process_heart(ECG, list(np.atleast_1d(labels)), float(fs), hp)
+            Features['heart'] = heart['preprocessings']
+            NN, NN_times = heart['NN'], heart['NN_t']
+            synthetic = heart.get('idx_interp')     # as brainbeats_process
+        else:
+            synthetic = None
         NN = np.asarray(NN, float).ravel()
         NN_times = np.asarray(NN_times, float).ravel()
-        NN, NN_times = _clean_rr_series_pair(NN, NN_times)
-        HRV, params = get_hrv_features(NN, NN_times, params)
+        HRV, params = get_hrv_features(NN, NN_times, params, synthetic)
+        if 'time' in HRV:       # as brainbeats_process: mean of 60 ./ NN (bpm)
+            HRV['time']['heart_rate'] = round_dec(np.nanmean(60.0 / NN), 1)
         Features['HRV'] = HRV
 
     if params.get('eeg_time') or params.get('eeg_frequency') \
@@ -78,15 +80,6 @@ def run_features(ECG=None, EEG=None, NN=None, NN_times=None, params=None):
     return Features, params
 
 
-def _clean_rr_series_pair(NN, NN_times):
-    """Keep NN in [0.3, 3] s and within 25% of the median (clean_rr parity)."""
-    ok = np.isfinite(NN) & (NN > 0.3) & (NN < 3.0)
-    NN, NN_times = NN[ok], NN_times[ok]
-    med = float(np.median(NN)) if NN.size else np.nan
-    ok = np.isfinite(NN) & (NN > med * 0.75) & (NN < med * 1.25)
-    return NN[ok], NN_times[ok]
-
-
 def pop_run_features(EEG, *args, **kwargs):
     """eegprep-style entry: compute features on EEG.data / ECG channel and
     store them in EEG.brainbeats.features."""
@@ -97,15 +90,21 @@ def pop_run_features(EEG, *args, **kwargs):
     ECG = None
     chanlocs = EEG.get('chanlocs')
     params.setdefault('chanlocs', chanlocs)
-    # ECG channel of choice, if any
+    # heart channel(s): 'heart_channels' if given, else the first ECG/EKG
+    # (or PPG with 'heart_signal' 'ppg') channel
     labels = [str(c.get('labels', '')) if isinstance(c, dict) else ''
               for c in (chanlocs or [])]
-    for want in ('ECG', 'EKG'):
-        if want in [lab.upper() for lab in labels]:
-            ECG = data[labels.index(want if want in labels
-                                    else [l for l in labels
-                                          if l.upper() == want][0])]
-            break
+    want = params.get('heart_channels')
+    if want is None:
+        names = ('PPG',) if str(params.get('heart_signal', 'ecg')).lower() == 'ppg' else ('ECG', 'EKG')
+        want = [lab for lab in labels if lab.upper() in names][:1]
+    want = [w for w in np.atleast_1d(want) if w in labels]
+    if want:
+        ECG = data[[labels.index(w) for w in want]]
+        params['heart_channels'] = want
+        keep = [i for i, lab in enumerate(labels) if lab not in want]
+        data = data[keep]                 # the EEG features without the heart channels
+        params['chanlocs'] = [chanlocs[i] for i in keep]
     params.setdefault('hrv_time', True)
     params.setdefault('hrv_frequency', True)
     params.setdefault('hrv_nonlinear', True)

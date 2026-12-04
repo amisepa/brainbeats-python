@@ -71,7 +71,7 @@ def default_params(**over):
         hrv_frequency=features_on,
         hrv_nonlinear=features_on,
         hrv_norm=False,
-        hrv_spec='LombScargle_norm',   # | 'LombScargle' | 'welch' | 'fft'
+        hrv_spec='LombScargle',        # (ms^2) | 'LombScargle_norm' | 'welch' | 'fft'
         hrv_overlap=0.25,
         eeg=(over.get('eeg', True)),
         eeg_time=features_on,

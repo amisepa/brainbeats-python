@@ -93,9 +93,10 @@ def run_hep(EEG, CARDIO=None, params=None, Rpeaks=None):
                        if ('ecg' in l.lower() or 'ekg' in l.lower())]
             if ecg_idx:
                 ecg = np.asarray(CARDIO['data'], float)[ecg_idx[0]]
-                from ._sources import load_module
-                get_rr = load_module('get_rr_v25').get_rr
-                r_ecg, _ = get_rr(ecg, fs, drop_first=False)
+                from .get_rr import get_rr
+                ecg_params = dict(params)
+                ecg_params.update(fs=fs, heart_signal='ecg')
+                r_ecg = get_rr(ecg, np.arange(ecg.size) / fs * 1000.0, ecg_params)[2] + 1  # 1-based
                 from .estimate_pat import estimate_pat
                 pat_med, pat_one, pat_info = estimate_pat(r_ecg, Rpeaks, fs)
                 pat = pat_med
@@ -110,7 +111,7 @@ def run_hep(EEG, CARDIO=None, params=None, Rpeaks=None):
             pat_info = {'pat': pat,
                         'method': 'literature default (no ECG, cardiac field '
                                   'artifact not clear in the EEG)'}
-        Rpeaks = np.asarray(Rpeaks, float) - np.round(pat / 1000.0 * fs)
+        Rpeaks = np.asarray(Rpeaks, float) - matlab_round(pat / 1000.0 * fs)   # halves away from 0
         Rpeaks = Rpeaks[Rpeaks >= 1]
         params['ppg_transit_info'] = pat_info
         print(f'PPG beats shifted by -{pat:.0f} ms to estimate the heartbeat '
