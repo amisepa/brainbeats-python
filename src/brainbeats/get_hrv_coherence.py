@@ -7,12 +7,14 @@ breathing (resonance breathing) or positive emotional states.
 
 As specified by HeartMath (McCraty et al., 2009; Balaji et al., 2025):
   - 64-s windows updated every 5 s;
-  - the coherence peak is the highest peak between 0.04 and 0.26 Hz; its
-    power is the integral over the 0.030 Hz centered on it;
+  - the coherence peak is the highest peak between 0.04 and 0.26 Hz;
   - coherence score CS = ln(CR + 1), with CR = (peak power / power below the
     peak) * (peak power / power above it) (Balaji et al., 2025);
   - coherence ratio = peak power / (total power - peak power) (McCraty et
     al., 2009, after Childre & Martin, 1999).
+Changed: the peak power is the integral over 0.0625 Hz centered on the peak
+(the main lobe of the Hann-tapered 64-s window), never below 0.04 Hz;
+HeartMath integrates 0.030 Hz, which kept 89% of a pure rhythm here.
 Not specified, chosen here:
   - spectrum: the NN series resampled at 2 Hz (linear interpolation), each
     window linearly detrended and Hann-tapered (as in Balaji et al.'s offline
@@ -20,7 +22,7 @@ Not specified, chosen here:
   - a peak is a local maximum of the spectrum: a window without one between
     0.04 and 0.26 Hz scores 0;
   - total power over 0.0033-0.4 Hz (VLF to HF); below and above the peak
-    within it, the peak's 0.030 Hz excluded;
+    within it, the peak's integral excluded;
   - session values: mean score and ratio over the windows; coherence
     frequency: median of the windows' peak frequencies.
 
@@ -50,7 +52,7 @@ FS = 2                     # resampling rate (Hz)
 WIN_LEN = 64               # window length (s)
 STEP = 5                   # window step (s)
 PEAK_RANGE = (0.04, 0.26)  # range of the coherence peak (Hz)
-PEAK_WIDTH = 0.030         # width of the peak integral (Hz)
+PEAK_WIDTH = 0.0625        # width of the peak integral (Hz): the Hann main lobe of a 64-s window
 TOTAL_RANGE = (0.0033, 0.4)
 NFFT = 1024                # zero-padded FFT length (steps of 0.00195 Hz at 2 Hz)
 MIN_COVER = 0.85           # least fraction of a window covered by real NN intervals
@@ -67,6 +69,7 @@ def get_hrv_coherence(NN, NN_times, synthetic=None) -> dict:
     out), method (settings)."""
     coh = {'method': {'resampling_Hz': FS, 'window_s': WIN_LEN, 'step_s': STEP,
                       'peak_range_Hz': list(PEAK_RANGE), 'peak_width_Hz': PEAK_WIDTH,
+                      'peak_integral_min_Hz': PEAK_RANGE[0],
                       'total_range_Hz': list(TOTAL_RANGE), 'taper': 'hann',
                       'detrend': 'linear', 'nfft': NFFT, 'min_coverage': MIN_COVER},
            'score': np.nan, 'ratio': np.nan, 'freq': np.nan,
@@ -129,11 +132,12 @@ def get_hrv_coherence(NN, NN_times, synthetic=None) -> dict:
     no_peak = np.isinf(Pm[np.arange(P.shape[0]), i_pk])
     f_pk = f[i_pk][:, None]
 
-    # its integral, and the power below and above it
+    # its integral (never below 0.04 Hz), and the power below and above it
     in_total = (f >= TOTAL_RANGE[0] - tol) & (f <= TOTAL_RANGE[1] + tol)
-    pk = np.sum(P * (np.abs(f - f_pk) <= PEAK_WIDTH / 2 + tol), axis=1)
-    below = np.sum(P * (in_total & (f < f_pk - PEAK_WIDTH / 2 - tol)), axis=1)
-    above = np.sum(P * (in_total & (f > f_pk + PEAK_WIDTH / 2 + tol)), axis=1)
+    is_peak = (np.abs(f - f_pk) <= PEAK_WIDTH / 2 + tol) & (f >= PEAK_RANGE[0] - tol)
+    pk = np.sum(P * is_peak, axis=1)
+    below = np.sum(P * (in_total & ~is_peak & (f < f_pk)), axis=1)
+    above = np.sum(P * (in_total & ~is_peak & (f > f_pk)), axis=1)
 
     with np.errstate(divide='ignore', invalid='ignore'):
         scores = np.log((pk / below) * (pk / above) + 1)

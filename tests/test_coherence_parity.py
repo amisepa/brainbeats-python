@@ -50,7 +50,8 @@ def _nn_series(bpm, dur, rhythms, noise_sd, rng):
 def test_pure_rhythm(f0, bpm):
     nn, t = _nn_series(bpm, 300, [(f0, 0.05)], 0, np.random.default_rng(0))
     c = get_hrv_coherence(nn, t)
-    assert 5.55 < c['score'] < 5.8
+    # without noise, almost all the power is in the 0.0625-Hz integral
+    assert c['score'] > 8
     assert np.max(np.abs(c['freqs'] - f0)) < 0.002
 
 
@@ -78,9 +79,11 @@ def test_short_and_gap():
 
 @pytest.mark.parametrize('f0', [0.02, 0.03, 0.265, 0.28, 0.3])
 def test_rhythm_outside_range(f0):
-    # the flank of a peak outside 0.04-0.26 Hz is not a coherence peak
+    # the flank of a peak outside 0.04-0.26 Hz is not a coherence peak: it
+    # scores below beat-to-beat noise alone
     nn, t = _nn_series(70, 300, [(f0, 0.04)], 0.005, np.random.default_rng(3))
-    assert get_hrv_coherence(nn, t)['score'] < 0.5
+    noise = get_hrv_coherence(*_nn_series(70, 300, [(0.1, 0)], 0.02, np.random.default_rng(3)))
+    assert get_hrv_coherence(nn, t)['score'] < noise['score']
 
 
 def test_constant_and_times():

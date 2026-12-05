@@ -55,7 +55,7 @@ print(f"coherence score {coh['score']} at {coh['freq']} Hz")
 352 NN intervals, mean SQI 1.0, 0.0% abnormal
 {'SDNN': 56.4, 'RMSSD': 30.4, 'pNN50': 1.7, 'heart_rate': 71.2}
 3100.44 50.31
-coherence score 5.54 at 0.0996 Hz
+coherence score 10.97 at 0.0996 Hz
 ```
 
 The warnings the MATLAB plugin gives are given here too (here: the recording is too short
