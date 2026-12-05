@@ -6,18 +6,14 @@ ds003838 ECG and PPG, MIT-BIH). Skipped when the reference files are absent.
 Each stage gets MATLAB's inputs (clean_rr gets MATLAB's RR, not Python's), so
 a difference points at the stage that made it.
 """
-import os
-import sys
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from functions.get_rr import get_rr                  # noqa: E402
-from functions.clean_rr import clean_rr               # noqa: E402
-from functions.rr_alternation import rr_alternation   # noqa: E402
-from tests.heart_reference import case_files, load_case, vec, opts_of  # noqa: E402
+from brainbeats.get_rr import get_rr
+from brainbeats.clean_rr import clean_rr
+from brainbeats.rr_alternation import rr_alternation
+from heart_reference import case_files, load_case, vec, opts_of, same_tree
 
 CASES = [f for part in ('sample', 'ds003838', 'mitdb') for f in case_files(part)]
 if not CASES:
@@ -105,7 +101,7 @@ E2E = case_files('e2e')
 @pytest.mark.skipif(not E2E, reason='no e2e reference files')
 @pytest.mark.parametrize('path', E2E, ids=[f.stem for f in E2E])
 def test_process_heart(path, capsys):
-    from functions.run_features import run_features
+    from brainbeats.run_features import run_features
     c = load_case(path)
     args = list(c['args'])
     opts = {args[i]: args[i + 1] for i in range(0, len(args), 2)}
@@ -136,22 +132,4 @@ def test_process_heart(path, capsys):
             else:
                 assert np.isclose(pre['rpeak_qa'][k], float(v), rtol=1e-9, equal_nan=True), k
     # HRV features, with the parameters brainbeats_process used, and the heart rate
-    _same_tree(F['HRV'], c['hrv'], 'HRV')
-
-
-def _same_tree(a, b, where):
-    """Nested dicts of features equal to MATLAB's (scalars exactly, after
-    MATLAB's rounding; arrays to 1e-9 relative)."""
-    if isinstance(b, dict):
-        assert isinstance(a, dict), where
-        for k in b:
-            assert k in a, f'{where}.{k} missing'
-            _same_tree(a[k], b[k], f'{where}.{k}')
-    elif isinstance(b, str):
-        assert a == b, where
-    elif np.ndim(b) == 0:
-        assert (np.isnan(float(b)) and np.isnan(float(a))) or float(a) == float(b), \
-            f'{where}: {a} vs {b}'
-    else:
-        np.testing.assert_allclose(np.asarray(a, float).ravel(), vec(b), rtol=1e-9,
-                                   atol=0, err_msg=where)
+    same_tree(F['HRV'], c['hrv'], 'HRV')

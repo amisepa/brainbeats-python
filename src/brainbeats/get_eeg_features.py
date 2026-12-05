@@ -60,7 +60,12 @@ def get_eeg_features(signals, params):
     eeg_nonlinear (+fs, chanlocs; defaults eeg_frange [1 40], eeg_wintype
     'hamming', eeg_winlen 2, eeg_winoverlap 50, eeg_freqbounds
     'conventional', eeg_norm 1, asy_norm False). Returns (features dict,
-    params)."""
+    params).
+
+    Experimental: behind the MATLAB get_eeg_features (old fuzzy entropy and
+    fractal volatility) and not checked against it."""
+    from ._experimental import warn_experimental
+    warn_experimental('get_eeg_features')
     signals = np.asarray(signals, float)
     n_chan = signals.shape[0]
     fs = params.get('fs')

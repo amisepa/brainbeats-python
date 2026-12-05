@@ -228,38 +228,46 @@ def _rows_median(W, cnt):
     return np.where(cnt % 2 == 0, _meanof(lo, hi), hi)
 
 
+_WIN_ELEMS = 1 << 21    # values per block of windows (16 MB of float64)
+
+
 def _windows(x, k):
+    """Blocks of rows of the window matrix: (rows, W, cnt), W padded with
+    NaN after each window's valid values. Built a block at a time so that
+    long series (24-h recordings) never hold the whole n x k matrix."""
     n = x.size
     start, stop = _shrink_windows(n, k)
     width = int((stop - start).max()) if n else 0
-    idx = start[:, None] + np.arange(width)[None, :]
-    valid = idx < stop[:, None]
-    W = np.where(valid, x[np.minimum(idx, n - 1)], np.nan)
-    return W, valid.sum(1)
+    step = max(1, _WIN_ELEMS // max(width, 1))
+    for r0 in range(0, n, step):
+        r = slice(r0, min(n, r0 + step))
+        idx = start[r, None] + np.arange(width)[None, :]
+        valid = idx < stop[r, None]
+        W = np.where(valid, x[np.minimum(idx, n - 1)], np.nan)
+        yield r, W, valid.sum(1)
 
 
 def movmedian(x, k):
     """MATLAB movmedian(x, k, 'Endpoints', 'shrink') of a vector (no NaN)."""
     x = np.asarray(x, float).ravel()
-    if x.size == 0:
-        return x.copy()
-    W, cnt = _windows(x, int(k))
-    W.sort(axis=1)                       # NaN padding goes last
-    return _rows_median(W, cnt)
+    out = np.empty_like(x)
+    for r, W, cnt in _windows(x, int(k)):
+        W.sort(axis=1)                   # NaN padding goes last
+        out[r] = _rows_median(W, cnt)
+    return out
 
 
 def movmad(x, k):
     """MATLAB movmad(x, k, 'Endpoints', 'shrink') of a vector (no NaN):
     median absolute deviation from the median of each window."""
     x = np.asarray(x, float).ravel()
-    if x.size == 0:
-        return x.copy()
-    W, cnt = _windows(x, int(k))
-    Ws = np.sort(W, axis=1)
-    med = _rows_median(Ws, cnt)
-    D = np.abs(W - med[:, None])
-    D.sort(axis=1)
-    return _rows_median(D, cnt)
+    out = np.empty_like(x)
+    for r, W, cnt in _windows(x, int(k)):
+        med = _rows_median(np.sort(W, axis=1), cnt)
+        D = np.abs(W - med[:, None])
+        D.sort(axis=1)
+        out[r] = _rows_median(D, cnt)
+    return out
 
 
 # ------------------------------------------------------- sinpi / cospi
@@ -370,11 +378,15 @@ def plomb(x, t, f, spectrumtype='psd'):
     return P, f
 
 
-def _lombscargle(x, f, t, block=256):
+def _lombscargle(x, f, t, block=None):
     """plomb.m's lombscargle subfunction, vectorised over blocks of
     frequencies: P(f) = (x'c)^2/(c'c) + (x's)^2/(s's), with c, s the cosine
-    and sine of 2*pi*f*t shifted by the offset tau of each frequency."""
+    and sine of 2*pi*f*t shifted by the offset tau of each frequency.
+    Blocks of at most 256 frequencies and about 2 million values per array
+    (a 24-h series took 2.5 GB with 256 frequencies at a time)."""
     nf = f.size
+    if block is None:
+        block = int(min(256, max(1, (1 << 21) // max(t.size, 1))))
     P = np.zeros(nf)
     for i0 in range(0, nf, block):
         fb = f[i0:i0 + block]

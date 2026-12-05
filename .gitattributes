@@ -1,0 +1,4 @@
+* text=auto
+*.mat binary
+*.npz binary
+*.ced text

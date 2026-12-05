@@ -6,17 +6,13 @@ just outside 0.04-0.26 Hz, NaN intervals, constant NN), with clean_rr's
 synthetic intervals where the reference has them. Per-window scores, ratios and peak
 frequencies to 1e-9 relative, session values exactly (after MATLAB's
 rounding); plus checks on known rhythms that need no reference."""
-import os
-import sys
 import warnings
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from functions.get_hrv_coherence import get_hrv_coherence   # noqa: E402
-from heart_reference import case_files, load_case, vec        # noqa: E402
+from brainbeats.get_hrv_coherence import get_hrv_coherence
+from heart_reference import case_files, load_case, vec
 
 FILES = case_files('coherence')
 

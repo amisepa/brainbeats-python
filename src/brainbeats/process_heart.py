@@ -53,7 +53,9 @@ def _round(x, n):
 def process_heart(data, labels, fs, params, times=None, verbose=True):
     """Beats and NN series of the best heart channel.
 
-    data   - (n_channels, n_samples) heart signals (CARDIO.data), or 1-D
+    data   - (n_channels, n_samples) heart signals (CARDIO.data), or 1-D;
+             for 'rr', any array with the samples of the data on its last
+             axis (beats after its end are dropped), or None
     labels - channel names
     fs     - sampling rate (Hz)
     params - dict: 'heart_signal' ('ecg', 'ppg' or 'rr'), optional get_rr
@@ -62,7 +64,8 @@ def process_heart(data, labels, fs, params, times=None, verbose=True):
     """
     kind = str(params['heart_signal']).lower()
     if kind == 'rr':
-        return _from_latencies(params['beat_latencies'], fs, int(np.shape(data)[-1]))
+        n = None if data is None else int(np.shape(data)[-1])
+        return _from_latencies(params['beat_latencies'], fs, n)
     data = np.atleast_2d(np.asarray(data, float))
     labels = [str(lab) for lab in np.atleast_1d(labels)]
     n = data.shape[1]
@@ -151,11 +154,18 @@ def process_heart(data, labels, fs, params, times=None, verbose=True):
     return h
 
 
-def _from_latencies(beat_latencies, fs, n):
-    """'heart_signal' 'rr': beats in s, taken as clean (no SQI, no clean_rr)."""
+def _from_latencies(beat_latencies, fs, n=None):
+    """'heart_signal' 'rr': beats in s, taken as clean (no SQI, no clean_rr).
+    n: number of samples of the data (beats after it are dropped); None
+    when there is no data (features from the beats alone)."""
     sec = np.asarray(beat_latencies, float).ravel()
+    bad = ~np.isfinite(sec)
+    if bad.any():
+        warnings.warn(f'{int(bad.sum())} beat latencies are not finite and were left out.')
+        sec = sec[~bad]
     pk = matlab_round(sec * fs)                      # 0-based (MATLAB: + 1)
-    pk = pk[(pk >= 0) & (pk <= n - 1)].astype(int)
+    keep = pk >= 0 if n is None else (pk >= 0) & (pk <= n - 1)
+    pk = pk[keep].astype(int)
     nn = np.diff(pk) / fs
     nn_t = pk[1:] / fs
     return {'peaks': pk, 'NN': nn, 'NN_t': nn_t, 'HR': 60.0 / nn, 'hep_beats': pk,

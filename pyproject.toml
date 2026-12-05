@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brainbeats"
+dynamic = ["version"]
+description = "Heartbeat detection, signal quality, RR cleaning and heart-rate variability (with heart rhythm coherence) from ECG and PPG: the Python port of the BrainBeats EEGLAB plugin"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Cedric Cannard" }]
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+]
+keywords = ["ECG", "PPG", "HRV", "heart rate variability", "heart rhythm coherence",
+            "EEG", "heartbeat-evoked potential", "EEGLAB"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
+
+[project.optional-dependencies]
+# heartbeat-evoked potentials (experimental): eegprep needs Python >= 3.12
+hep = ["eegprep>=0.5"]
+# feature tables (extract_features)
+tables = ["pandas>=1.5"]
+test = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/amisepa/BrainBeats"
+Issues = "https://github.com/amisepa/BrainBeats/issues"
+
+[tool.setuptools.dynamic]
+version = { attr = "brainbeats.__version__" }
+
+[tool.setuptools.package-data]
+brainbeats = ["standard_1005.ced"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"

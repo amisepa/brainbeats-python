@@ -2,53 +2,14 @@
 needed): get_rr finds every beat of an ECG and a PPG, upright or inverted, to a
 fraction of a sample; clean_rr fills a missed beat and replaces a premature
 beat; rr_alternation flags alternation, not slow sinus arrhythmia."""
-import os
-import sys
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from functions.get_rr import get_rr                  # noqa: E402
-from functions.clean_rr import clean_rr               # noqa: E402
-from functions.rr_alternation import rr_alternation   # noqa: E402
-
-FS = 250.0
-
-
-def _beats(n_sec, seed):
-    """Beat times (s): 70 bpm with a 0.25-Hz respiratory modulation and jitter."""
-    rng = np.random.default_rng(seed)
-    t, out = 0.5, []
-    while t < n_sec - 1:
-        out.append(t)
-        t += 0.857 + 0.05 * np.sin(2 * np.pi * 0.25 * t) + 0.01 * rng.standard_normal()
-    return np.array(out)
-
-
-def _ecg(beats, n, seed):
-    """P, Q, R, S, T Gaussian waves at each beat, baseline wander and noise."""
-    rng = np.random.default_rng(seed)
-    tt = np.arange(n) / FS
-    x = np.zeros(n)
-    for b in beats:
-        for mu, sd, a in ((-0.2, 0.025, 0.15), (-0.03, 0.01, -0.1), (0, 0.01, 1.2),
-                          (0.03, 0.01, -0.25), (0.25, 0.04, 0.3)):
-            x += a * np.exp(-(tt - b - mu) ** 2 / (2 * sd ** 2))
-    return x + 0.1 * np.sin(2 * np.pi * 0.25 * tt) + 0.02 * rng.standard_normal(n)
-
-
-def _ppg(beats, n, seed):
-    """Blood-volume pulse: fast rise from each onset, slow decay."""
-    rng = np.random.default_rng(seed)
-    tt = np.arange(n) / FS
-    x = np.zeros(n)
-    for b in beats:
-        u = tt - b
-        m = u > 0
-        x[m] += (u[m] / 0.12) ** 2 * np.exp(-2 * (u[m] / 0.12 - 1)) * np.exp(-u[m] / 0.6)
-    return x + 0.01 * rng.standard_normal(n)
+from brainbeats.get_rr import get_rr
+from brainbeats.clean_rr import clean_rr
+from brainbeats.rr_alternation import rr_alternation
+from synthetic_signals import FS, beat_times as _beats, ecg as _ecg, ppg as _ppg
 
 
 def _match(found, true, tol):

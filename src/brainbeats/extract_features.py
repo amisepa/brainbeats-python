@@ -11,7 +11,8 @@ Copyright (C) Cedric Cannard, 2023 (MATLAB); Python port 2026-10.
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
+
+_trapezoid = getattr(np, 'trapezoid', None) or np.trapz   # NumPy < 2: trapz
 
 __all__ = ['extract_features']
 
@@ -32,6 +33,10 @@ def _add_var(cols, x, name):
 
 
 def extract_features(Features):
+    try:
+        import pandas as pd
+    except ImportError as e:     # optional dependency
+        raise ImportError('extract_features needs pandas: pip install brainbeats[tables]') from e
     hrv_cols, eeg_cols = {}, {}
 
     HRV = Features.get('HRV') if Features else None
@@ -67,7 +72,7 @@ def extract_features(Features):
             if 'MFE' in nl:                       # multiscale FE (if present)
                 mfe = np.asarray(nl['MFE'], float)
                 hrv_cols['HRV-MFE_peak'] = [int(np.argmax(mfe)) + 1]
-                hrv_cols['HRV-MFE_auc'] = [float(np.trapezoid(mfe))]
+                hrv_cols['HRV-MFE_auc'] = [float(_trapezoid(mfe))]
 
     EEG = Features.get('EEG') if Features else None
     if EEG:

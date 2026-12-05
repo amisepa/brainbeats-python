@@ -22,17 +22,13 @@ when the reference files are missing.
 """
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from functions.get_hrv_features import get_hrv_features  # noqa: E402
-from heart_reference import case_files, load_case, vec  # noqa: E402
+from brainbeats.get_hrv_features import get_hrv_features
+from heart_reference import case_files, load_case, vec
 
 pytestmark = pytest.mark.filterwarnings('ignore::UserWarning')
 
@@ -209,7 +205,7 @@ def _check_matlab_error(nn, fld, msg):
 
 def test_matlab_round_and_colon_examples():
     """MATLAB R2026a outputs that numpy's rounding and arange do not give."""
-    from functions.mlmath import colon, round_dec, round_sig
+    from brainbeats.mlmath import colon, round_dec, round_sig
     # round(x, n): a scaled value within one ulp below the half rounds away
     for x, n, ml in [(-19766.649999999998, 1, -19766.7), (-40766.049999999996, 1, -40766.1),
                      (-8297.649999999998, 1, -8297.6), (-49988.44999999999, 1, -49988.4)]:

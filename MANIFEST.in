@@ -1,0 +1,8 @@
+# the sdist carries the tests that run without MATLAB: helpers, the bundled subset of
+# the parity references and the MATLAB exporters (not the unused HEP fixtures)
+graft tests
+prune tests/data
+recursive-include tests/data/parity *.mat
+include docs/TODO.md
+global-exclude *.py[cod]
+prune tests/__pycache__

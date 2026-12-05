@@ -11,19 +11,15 @@ correlations, ~1e-15).
 """
 import io
 import contextlib
-import os
-import sys
 import warnings
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from functions.get_sqi_ecg import get_sqi_ecg                  # noqa: E402
-from functions.get_sqi_ppg import get_sqi_ppg, _pla, _colon    # noqa: E402
-from functions.rpeak_qa import rpeak_qa                         # noqa: E402
-from tests.heart_reference import case_files, load_case, vec   # noqa: E402
+from brainbeats.get_sqi_ecg import get_sqi_ecg
+from brainbeats.get_sqi_ppg import get_sqi_ppg, _pla, _colon
+from brainbeats.rpeak_qa import rpeak_qa
+from heart_reference import case_files, load_case, vec
 
 CASES = [f for part in ('sample', 'ds003838', 'mitdb') for f in case_files(part)]
 IDS = [f'{f.parent.name}/{f.stem}' for f in CASES]

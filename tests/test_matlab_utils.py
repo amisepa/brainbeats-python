@@ -1,15 +1,12 @@
 """Unit tests for the MATLAB-semantics primitives (no MATLAB needed)."""
-import os
-import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the python/ package root
-from functions.matlab_utils import (matlab_round, fdr_bh, grubbs_outliers,
-                                    percentile_matlab)  # noqa: E402
-from functions.compute_hep_tf import (valid_beats, _tf_stats, morlet_kernels_bb,
-                                      surrogate_trains, surrogate_stats,
-                                      compute_hep_tf)  # noqa: E402
+from brainbeats.matlab_utils import (matlab_round, fdr_bh, grubbs_outliers,
+                                     percentile_matlab)
+from brainbeats.compute_hep_tf import (valid_beats, _tf_stats, morlet_kernels_bb,
+                                       surrogate_trains, surrogate_stats,
+                                       compute_hep_tf)
 
 
 def test_matlab_round():

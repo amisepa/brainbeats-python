@@ -56,7 +56,7 @@ from .compute_hep_tf import compute_hep_tf
 from .baseline_regression import baseline_regression
 from .matlab_utils import matlab_round, percentile_matlab, grubbs_outliers
 
-__all__ = ['run_hep']
+__all__ = ['run_hep', 'ppg_transit_shift']
 
 
 def run_hep(EEG, CARDIO=None, params=None, Rpeaks=None):
@@ -67,7 +67,12 @@ def run_hep(EEG, CARDIO=None, params=None, Rpeaks=None):
     CARDIO - optional dataset holding the heart channel(s) (keep_heart)
     params - mapping (default_params()); missing keys get MATLAB defaults
     Rpeaks - 1-based heartbeat sample indices into EEG.data (clean_rr output)
+
+    Experimental: needs eegprep (pip install brainbeats[hep], Python >= 3.12),
+    behind the MATLAB run_HEP and untested.
     """
+    from ._experimental import warn_experimental
+    warn_experimental('run_hep')
     import eegprep
     params = default_params(**(dict(params) if params else {}))
     params['analysis'] = 'hep'
@@ -75,47 +80,12 @@ def run_hep(EEG, CARDIO=None, params=None, Rpeaks=None):
     fs = float(EEG['srate'])
 
     # brainbeats_process.m (PPG path): 'ppg_transit' shifts the PPG beats
-    # back to the heartbeats. 'auto': from an ECG channel of the file if
-    # there is one, else from the EEG cardiac field artifact, else a
-    # literature default (finger PPG at rest ~250 ms).
-    if str(params.get('heart_signal', 'ecg')).lower() == 'ppg'             and params.get('ppg_transit', 'auto') != 'off' \
-            and params.get('analysis') == 'hep':
-        pat = None
-        ppg_transit = params.get('ppg_transit', 'auto')
-        if isinstance(ppg_transit, (int, float)) \
-                and not isinstance(ppg_transit, bool):
-            pat, pat_info = float(ppg_transit), {'median': float(ppg_transit),
-                                                 'method': 'user'}
-        elif CARDIO is not None:
-            card_labels = [str(c['labels'] if isinstance(c, dict) else c['labels'])
-                           for c in np.asarray(CARDIO['chanlocs']).ravel()]
-            ecg_idx = [i for i, l in enumerate(card_labels)
-                       if ('ecg' in l.lower() or 'ekg' in l.lower())]
-            if ecg_idx:
-                ecg = np.asarray(CARDIO['data'], float)[ecg_idx[0]]
-                from .get_rr import get_rr
-                ecg_params = dict(params)
-                ecg_params.update(fs=fs, heart_signal='ecg')
-                r_ecg = get_rr(ecg, np.arange(ecg.size) / fs * 1000.0, ecg_params)[2] + 1  # 1-based
-                from .estimate_pat import estimate_pat
-                pat_med, pat_one, pat_info = estimate_pat(r_ecg, Rpeaks, fs)
-                pat = pat_med
-                pat_info['method'] = f'estimated from ECG channel {card_labels[ecg_idx[0]]}'
-            else:
-                from .estimate_pat_eeg import estimate_pat_eeg
-                pat, pat_info = estimate_pat_eeg(np.asarray(EEG['data'], float), fs, Rpeaks)
-                pat_info['method'] = 'estimated from the EEG cardiac field artifact'
-        if pat is None or (isinstance(pat, float) and np.isnan(pat)):
-            mode = str(params.get('ppg_detect_mode', '')).lower()
-            pat = 350.0 if mode == 'peaks' else 250.0
-            pat_info = {'pat': pat,
-                        'method': 'literature default (no ECG, cardiac field '
-                                  'artifact not clear in the EEG)'}
-        Rpeaks = np.asarray(Rpeaks, float) - matlab_round(pat / 1000.0 * fs)   # halves away from 0
-        Rpeaks = Rpeaks[Rpeaks >= 1]
-        params['ppg_transit_info'] = pat_info
-        print(f'PPG beats shifted by -{pat:.0f} ms to estimate the heartbeat '
-              f"times for HEP ({pat_info.get('method', 'user')}).")
+    # back to the heartbeats (ppg_transit_shift)
+    if str(params.get('heart_signal', 'ecg')).lower() == 'ppg'             and params.get('analysis') == 'hep':
+        Rpeaks, pat_info = ppg_transit_shift(params, CARDIO, np.asarray(EEG['data'], float),
+                                             fs, Rpeaks)
+        if pat_info:
+            params['ppg_transit_info'] = pat_info
 
     # brainbeats_process.m (HEP path): with heart_removal='ecg_regression'
     # the cardiac field artifact is removed by ECG regression on the
@@ -432,6 +402,98 @@ def run_hep(EEG, CARDIO=None, params=None, Rpeaks=None):
 
 
 # ---------------------------------------------------------------------------
+
+def _labels(D):
+    if D is None or 'chanlocs' not in D:
+        return []
+    return [str(c['labels']) for c in np.asarray(D['chanlocs']).ravel()]
+
+
+def ppg_transit_shift(params, CARDIO, X, fs, Rpeaks):
+    """Shift PPG beats back to the heartbeats by the pulse arrival time, as
+    brainbeats_process.m (main): 'ppg_transit'
+      a number - that delay (ms);
+      'off'    - no shift (warning: the HEP is then locked to the pulses);
+      'auto'   - (default) estimated from the first ECG/EKG channel of CARDIO;
+                 without one it stops, as MATLAB does, rather than guess;
+      a label  - estimated from that channel of CARDIO (stops if missing);
+      'eeg'    - estimated from the cardiac field artifact of the EEG X (stops
+                 when the artifact is not clear enough).
+    The ECG is resampled to fs when CARDIO['srate'] differs. Rpeaks: 1-based
+    PPG beat samples. Returns (Rpeaks shifted, info); info is empty with
+    'off'. A NaN estimate from the ECG (no beat paired) leaves the beats
+    unshifted, as MATLAB."""
+    import numbers
+    import warnings
+    val = params.get('ppg_transit')
+    if val is None or (isinstance(val, str) and not val):
+        val = 'auto'
+    Rpeaks = np.asarray(Rpeaks, float)
+    if isinstance(val, numbers.Real) and not isinstance(val, bool):
+        pat, info = float(val), {'median': float(val), 'method': 'user'}
+    else:
+        mode = str(val).lower()
+        if mode == 'off':
+            warnings.warn('HEP time-locked to the PPG pulses, which follow the heartbeats by '
+                          '~100 ms (onsets) to ~400 ms (systolic peaks) (pulse arrival time): '
+                          "'ppg_transit' is off.")
+            return Rpeaks, {}
+        ecg = None
+        if mode != 'eeg':
+            labels = _labels(CARDIO)
+            if mode == 'auto':
+                idx = [i for i, lab in enumerate(labels)
+                       if 'ecg' in lab.lower() or 'ekg' in lab.lower()]
+            else:
+                idx = [i for i, lab in enumerate(labels) if lab.lower() == mode]
+                if not idx:
+                    raise ValueError(f"ECG channel '{val}' ('ppg_transit') not found.")
+            if idx:
+                ecg = np.asarray(CARDIO['data'], float)[idx[0]]
+                label = labels[idx[0]]
+                ecg_fs = float(CARDIO.get('srate', fs) or fs)
+        if ecg is not None:
+            if ecg_fs != fs:
+                from fractions import Fraction
+                from scipy.signal import resample_poly
+                q = Fraction(fs / ecg_fs).limit_denominator(1000)
+                ecg = resample_poly(ecg, q.numerator, q.denominator)
+            from .get_rr import get_rr
+            from .estimate_pat import estimate_pat
+            ecg_params = dict(params)
+            ecg_params.update(fs=fs, heart_signal='ecg')
+            print(f'Estimating the PPG pulse arrival time from ECG channel {label}...')
+            r_ecg = get_rr(ecg, np.arange(ecg.size) / fs * 1000.0, ecg_params)[2] + 1  # 1-based
+            pat, _, info = estimate_pat(r_ecg, Rpeaks, fs)
+            info['method'] = f'estimated from ECG channel {label}'
+        else:
+            from .estimate_pat_eeg import estimate_pat_eeg
+            pat, info = estimate_pat_eeg(X, fs, Rpeaks)
+            info['method'] = 'estimated from the EEG cardiac field artifact'
+            if mode != 'eeg':
+                sugg = ('no clear cardiac field peak' if np.isnan(pat) else
+                        f"{pat:.0f} ms, peak/median GFP {info.get('ratio', np.nan):.1f}")
+                raise ValueError(
+                    'No ECG channel to measure the PPG pulse arrival time, which is needed to '
+                    "time-lock the HEP to the heartbeats. Set 'ppg_transit' to the delay in ms "
+                    '(e.g. measured with an ECG on the same device and sensor site), to '
+                    "'eeg' to use the estimate from the cardiac field artifact of the EEG "
+                    f"(here: {sugg}; it was wrong on 1 of 6 test subjects), or to 'off'.")
+            if np.isnan(pat):
+                raise ValueError(
+                    'The cardiac field artifact of the EEG is not clear enough to estimate '
+                    f"the PPG pulse arrival time (peak/median GFP = {info.get('ratio', np.nan):.1f}, "
+                    "2 needed): set 'ppg_transit' to the delay in ms.")
+            warnings.warn(f'Pulse arrival time from the EEG cardiac field artifact: {pat:.0f} ms '
+                          f"(peak/median GFP {info.get('ratio', np.nan):.1f}). This estimate was "
+                          'wrong on 1 of 6 test subjects.')
+    if not np.isnan(pat):
+        Rpeaks = Rpeaks - matlab_round(pat / 1000.0 * fs)   # halves away from 0
+        Rpeaks = Rpeaks[Rpeaks >= 1]
+        print(f'PPG beats shifted by -{pat:.0f} ms to estimate the heartbeat times for HEP '
+              f"({info.get('method', 'user')}).")
+    return Rpeaks, info
+
 def hep_all_ics(HEPwide, Xc, hep_beats, epoch_win, fs, *, freqs, n_surr,
                 surr_mode, all_beats, boundaries, hep_times, seed=1):
     """HEP/HRSP/HRPC + surrogates of every IC (run_HEP.m:433-462)."""

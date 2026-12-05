@@ -36,25 +36,32 @@ def run_features(ECG=None, EEG=None, NN=None, NN_times=None, params=None):
     the requested domains present.
     """
     params = dict(params) if params else {}
-    if ECG is None and NN is None and EEG is None:
-        raise ValueError("run_features: provide ECG/NN and/or EEG signals.")
+    from_beats = str(params.get('heart_signal', '')).lower() == 'rr'
+    if ECG is None and NN is None and EEG is None and not from_beats:
+        raise ValueError("run_features: provide ECG/NN and/or EEG signals, or "
+                         "'heart_signal' 'rr' with 'beat_latencies'.")
 
     Features = {}
     if (params.get('hrv_time') or params.get('hrv_frequency')
             or params.get('hrv_nonlinear')):
         if NN is None:
-            if ECG is None:
-                raise ValueError('run_features: HRV needs a heart signal or NN input.')
+            hp = dict(params)
+            hp.setdefault('heart_signal', 'ecg')
+            from_beats = str(hp['heart_signal']).lower() == 'rr'
+            if ECG is None and not from_beats:
+                raise ValueError('run_features: HRV needs a heart signal, NN input or '
+                                 "'heart_signal' 'rr' with 'beat_latencies'.")
             fs = params.get('ecg_fs') or params.get('fs')
             if not fs:
                 raise ValueError("run_features: params['fs'] is required.")
             from .process_heart import process_heart
-            ECG = np.atleast_2d(np.asarray(ECG, float))
-            labels = params.get('heart_channels')
-            if labels is None or np.size(labels) != ECG.shape[0]:
-                labels = [f'heart{i + 1}' for i in range(ECG.shape[0])]
-            hp = dict(params)
-            hp.setdefault('heart_signal', 'ecg')
+            if ECG is not None:
+                ECG = np.atleast_2d(np.asarray(ECG, float))
+                labels = params.get('heart_channels')
+                if labels is None or np.size(labels) != ECG.shape[0]:
+                    labels = [f'heart{i + 1}' for i in range(ECG.shape[0])]
+            else:
+                labels = []
             heart = process_heart(ECG, list(np.atleast_1d(labels)), float(fs), hp)
             Features['heart'] = heart['preprocessings']
             NN, NN_times = heart['NN'], heart['NN_t']

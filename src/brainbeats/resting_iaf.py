@@ -14,6 +14,8 @@ BrainBeats wrapper Cedric Cannard 2023; Python port 2026-10.
 from __future__ import annotations
 
 import numpy as np
+
+_trapezoid = getattr(np, 'trapezoid', None) or np.trapz   # NumPy < 2: trapz
 from scipy.signal import savgol_filter, welch
 from scipy.signal.windows import hamming
 
@@ -173,7 +175,7 @@ def _peak_bounds(d0, d1, d2, f, w, minPow, mdiff, fres):
             inf2 = f[min2]
             break
     if np.isfinite(min1) and np.isfinite(min2) and min2 > min1:
-        Q = float(np.trapezoid(d0[min1:min2 + 1], f[min1:min2 + 1]))
+        Q = float(_trapezoid(d0[min1:min2 + 1], f[min1:min2 + 1]))
         Qf = Q / (min2 - min1)
     else:
         Q = Qf = np.nan

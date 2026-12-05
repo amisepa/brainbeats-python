@@ -1,19 +1,18 @@
 """Unit tests for the v1.6 modules: estimate_pat, estimate_pat_eeg,
 csd_transform, cfa_amplitude."""
-import os
 import sys
+from importlib import resources
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))          # the python/ package root
+from brainbeats.estimate_pat import estimate_pat
+from brainbeats.estimate_pat_eeg import estimate_pat_eeg
+from brainbeats.csd_transform import (read_ced_chanlocs, get_gh,
+                                      csd_matrix, csd_transform_data)
+from brainbeats.remove_heart_regression import cfa_amplitude
 
-from functions.estimate_pat import estimate_pat               # noqa: E402
-from functions.estimate_pat_eeg import estimate_pat_eeg       # noqa: E402
-from functions.csd_transform import (read_ced_chanlocs, get_gh,  # noqa: E402
-                                     csd_matrix, csd_transform_data)
-from functions.remove_heart_regression import cfa_amplitude   # noqa: E402
+CED = resources.files('brainbeats') / 'standard_1005.ced'
 
 FS = 250.0
 
@@ -63,9 +62,7 @@ def test_estimate_pat_eeg_recovers_cfa_delay():
 
 
 def test_get_gh_and_csd_matrix_shapes_and_symmetry():
-    labels, theta, phi = read_ced_chanlocs(os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        'functions', 'standard_1005.ced'))
+    labels, theta, phi = read_ced_chanlocs(str(CED))
     assert len(labels) > 100
     sub = slice(0, 19)
     G, H = get_gh(theta[sub], phi[sub], 4)
@@ -77,9 +74,7 @@ def test_get_gh_and_csd_matrix_shapes_and_symmetry():
 
 
 def test_csd_transform_data_applies_linear_transform():
-    labels, theta, phi = read_ced_chanlocs(os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        'functions', 'standard_1005.ced'))
+    labels, theta, phi = read_ced_chanlocs(str(CED))
     keep = ['Fz', 'Cz', 'Pz']
     idx = [labels.index(l) for l in keep]
     rng = np.random.default_rng(3)

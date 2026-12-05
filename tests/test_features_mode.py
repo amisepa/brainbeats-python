@@ -4,24 +4,21 @@ helpers and end-to-end sanity of the drivers against analytic expectations.
 Run with the paa venv:  pytest test_features_mode.py
 """
 import math
-import sys
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, r'C:/Users/ccann/Documents/MATLAB/BrainBeats-py/python')
-
-from functions.compute_asymmetry import compute_asymmetry            # noqa: E402
-from functions.compute_fe import compute_fe                          # noqa: E402
-from functions.compute_psd import compute_psd, nextpow2              # noqa: E402
-from functions.extract_features import extract_features              # noqa: E402
-from functions.fractal_volatility import fractal_volatility          # noqa: E402
-from functions.get_eeg_features import get_eeg_features              # noqa: E402
-from functions.get_hrv_features import get_hrv_features              # noqa: E402
-from functions.resample_NN import resample_NN                        # noqa: E402
-from functions.params import default_params                          # noqa: E402
-from functions.resting_iaf import resting_iaf, get_freqBounds        # noqa: E402
-from functions.run_features import run_features                      # noqa: E402
+from brainbeats.compute_asymmetry import compute_asymmetry
+from brainbeats.compute_fe import compute_fe
+from brainbeats.compute_psd import compute_psd, nextpow2
+from brainbeats.extract_features import extract_features
+from brainbeats.fractal_volatility import fractal_volatility
+from brainbeats.get_eeg_features import get_eeg_features
+from brainbeats.get_hrv_features import get_hrv_features
+from brainbeats.resample_NN import resample_NN
+from brainbeats.params import default_params
+from brainbeats.resting_iaf import resting_iaf, get_freqBounds
+from brainbeats.run_features import run_features
 
 
 # ---------------------------------------------------------------- nextpow2
@@ -190,7 +187,7 @@ def test_resting_iaf_recovers_alpha():
     pSum, pChans = resting_iaf(X[None, :], [1, 30], [7, 14], 11, 5, fs=fs, cmin=1)
     assert abs(pSum['cog'] - 10.0) < 0.6
     # get_freqBounds on the same spectrum: bounds bracket 10 Hz
-    from functions.compute_psd import compute_psd
+    from brainbeats.compute_psd import compute_psd
     pwr, _, f = compute_psd(X, fs * 4, 'hamming', 50, None, fs, [1, 30], 'psd')
     bounds, peak = get_freqBounds(pwr, f, fs, [7, 14], fs * 4, 1)
     assert np.isfinite(peak) and abs(peak - 10) < 1.0
@@ -198,6 +195,7 @@ def test_resting_iaf_recovers_alpha():
 
 # ------------------------------------------------------------- extract_features
 def test_extract_features_tables():
+    pytest.importorskip('pandas')      # optional: brainbeats[tables]
     Features = {
         'HRV': {'time': {'SDNN': 19.9, 'RMSSD': 28.3, 'pNN50': 7.2},
                 'frequency': {'ulf': 1.0, 'vlf': 2.0, 'lf': 3.0, 'hf': 4.0,
@@ -226,6 +224,7 @@ def test_extract_features_tables():
 
 # ------------------------------------------------------------- run_features
 def test_run_features_endtoend():
+    pytest.importorskip('pandas')      # optional: brainbeats[tables]
     rng = np.random.default_rng(3)
     fs = 100
     n = fs * 180
