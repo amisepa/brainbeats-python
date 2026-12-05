@@ -22,10 +22,10 @@ function export_heart_reference(part, outDir, bbRoot)
 % Copyright (C) - Cedric Cannard, 2026
 
 if nargin < 3 || isempty(bbRoot)
-    bbRoot = 'C:\Users\ccann\Documents\MATLAB\BrainBeats';
+    bbRoot = fullfile(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))), 'BrainBeats');   % next to this repository
 end
 if ~exist(outDir, 'dir'), mkdir(outDir); end
-dataRoot = fileparts(bbRoot);   % ...\Documents\MATLAB
+dataRoot = fileparts(bbRoot);   % the folder holding BrainBeats
 
 % Paths: EEGLAB first, then bbRoot's functions above any other BrainBeats copy
 if ~exist('pop_loadset', 'file'), eeglab; close; end

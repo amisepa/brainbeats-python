@@ -2,7 +2,9 @@
 
 One place for every default the MATLAB sets (run_checks.m fills fs, icamethod,
 ref; clean_eeg.m fills highpass/lowpass/ref/ASR/ICA thresholds; run_HEP.m fills
-the HEP window and ROI; compute_hep_tf.m the TF grid).
+the HEP window and ROI; compute_hep_tf.m the TF grid). Main v1.7: 'hep_baseline'
+(regression correction), 'hep_surrogate_mode' and 'hep_surrogate_shift' were
+removed; the surrogate seed is compute_hep_tf's default (1).
 """
 from __future__ import annotations
 
@@ -37,8 +39,8 @@ def default_params(**over):
         heart_channels=['ECG'],      # labels of the heart channel(s)
         # --- clean_eeg (stage 0) ---
         clean_eeg=True,
-        highpass=0.5,                # HEP keeps slow components; ICA 1-Hz copy
-        lowpass=30,
+        highpass=0.5 if analysis == 'hep' else 1,   # HEP keeps slow components; ICA 1-Hz copy
+        lowpass=30 if analysis == 'hep' else 40,    # clean_eeg.m: 30 Hz for HEP, 40 Hz otherwise
         filttype='noncausal',        # 'noncausal' (zero-phase) | 'causal'
         ref='average',               # 'average' | 'off' | 'csd' | 'infinity'
         linenoise=0,                 # 0 = no notch; 50|60 adds a band-stop
@@ -56,15 +58,12 @@ def default_params(**over):
         hep_level='channels',        # 'channels' | 'ics' | 'both'
         hep_roi=['F1','F2','F3','F4','Fz','FC1','FC2','FC3','FC4','FCz',
                  'C1','C2','C3','C4','Cz'],
-        hep_baseline='none',         # 'none' | 'regression'
-        hep_baseline_win=(-150, -50),
+        hep_baseline_win=(-150, -50),  # ms: each heartbeat's exported baseline (prestim)
         hep_tf_freqs=(4, 30),
-        hep_tf_cycles=5,
-        hep_tf_tstep=10,             # ms output step
-        hep_surrogates=0,            # 0 = none
-        hep_surrogate_mode='shuffle',  # 'shuffle' | 'rigid'
-        hep_surrogate_shift=(-500, 500),  # 'rigid'
-        surrogate_seed=1,
+        hep_surrogates=0,            # 0 = none (random cardiac phases; >= 1000 for the HEP)
+        hep_surr_stat='tmax',        # 'tmax' | 'tfce' | 'fdr' (statistic of the plots)
+        hep_tf_power='induced',      # HRSP plotted: 'induced' | 'total' (both stored)
+        hep_cfa=True,                # QRS map of the cardiac field artifact (cfa_map)
         keep_heart=False,
         # --- features mode (getparams_cmd.m defaults: all domains ON) ---
         hrv_time=features_on,
@@ -82,6 +81,7 @@ def default_params(**over):
         eeg_winlen=2,                  # s
         eeg_winoverlap=50,             # %
         eeg_freqbounds='conventional',  # 'conventional' | 'individualized'
+        eeg_norm=1,                    # 0 uV^2/Hz, 1 dB, 2 relative power
         asy_norm=False,
         # --- run_checks ---
         fs=None,                     # filled from EEG.srate

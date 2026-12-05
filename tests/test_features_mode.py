@@ -8,6 +8,7 @@ import math
 import numpy as np
 import pytest
 
+
 from brainbeats.compute_asymmetry import compute_asymmetry
 from brainbeats.compute_fe import compute_fe
 from brainbeats.compute_psd import compute_psd, nextpow2
@@ -81,11 +82,11 @@ def test_asymmetry_basic():
     asy, labels, nums = compute_asymmetry(np.array([6.7, 0.6]), False, chanlocs)
     assert labels == ['F3 F4']
     assert nums.tolist() == [[0, 1]]
-    assert abs(asy[0] - (math.log(6.7) - math.log(0.6))) < 1e-6
+    assert abs(asy[0] - (math.log(0.6) - math.log(6.7))) < 1e-6    # ln(right) - ln(left) (v1.6+)
     # normalized variant: divide by each channel's total power first
     asy2, _, _ = compute_asymmetry(np.array([6.7, 0.6]), True, chanlocs,
                                    False, np.array([10.0, 2.0]))
-    assert abs(asy2[0] - (math.log(0.67) - math.log(0.30))) < 1e-6
+    assert abs(asy2[0] - (math.log(0.30) - math.log(0.67))) < 1e-6
 
 
 # ------------------------------------------------------------ get_hrv_features
@@ -151,12 +152,13 @@ def test_eeg_features_core():
                                          'beta_rel', 'gamma_rel'))
     assert np.all((tot > 0.90) & (tot <= 1.0 + 1e-9))
     # peak-alpha of the injected channel = near 10 Hz (MATLAB argmax in [7 13])
-    assert abs(feats['qeeg']['iaf'][0] - 10) < 1.5
-    # alpha asymmetry: F3 > F4 -> positive asy
+    assert abs(feats['qeeg']['paf'][0] - 10) < 1.5
+    assert abs(feats['frequency']['IAF'][0] - 10) < 1.5        # alpha centre of gravity
+    # alpha asymmetry ln(F4) - ln(F3): more alpha on F3 -> negative
     idx = {lab: i for i, lab in enumerate(
         feats['frequency']['asymmetry_pairs_labels'])}
     iAsy = list(feats['frequency']['asymmetry_pairs_labels']).index('F3 F4')
-    assert feats['frequency']['asymmetry'][iAsy] > 1.0
+    assert feats['frequency']['asymmetry'][iAsy] < -1.0
     assert np.isfinite(feats['qeeg']['median']).all()
     assert np.isfinite(feats['qeeg']['sef90']).all()
 
@@ -184,11 +186,11 @@ def test_resting_iaf_recovers_alpha():
     t = np.arange(n) / fs
     rng = np.random.default_rng(5)
     X = 8 * np.sin(2 * np.pi * 10 * t) + 5 * rng.standard_normal(n)
-    pSum, pChans = resting_iaf(X[None, :], [1, 30], [7, 14], 11, 5, fs=fs, cmin=1)
+    pSum, pChans, _ = resting_iaf(X[None, :], 1, 1, [1, 30], fs, [7, 14], 11, 5)
     assert abs(pSum['cog'] - 10.0) < 0.6
     # get_freqBounds on the same spectrum: bounds bracket 10 Hz
-    from brainbeats.compute_psd import compute_psd
-    pwr, _, f = compute_psd(X, fs * 4, 'hamming', 50, None, fs, [1, 30], 'psd')
+    from brainbeats.bb_compute_psd import bb_compute_psd
+    pwr, _, f = bb_compute_psd(X, fs * 4, 'hamming', 50, None, fs, [1, 30], 'psd')
     bounds, peak = get_freqBounds(pwr, f, fs, [7, 14], fs * 4, 1)
     assert np.isfinite(peak) and abs(peak - 10) < 1.0
 

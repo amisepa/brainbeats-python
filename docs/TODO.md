@@ -9,11 +9,13 @@
   Python 3.10 and 3.14, oldest NumPy/SciPy, wheel in a clean venv: never run yet).
 - PyPI (`brainbeats` was free on 2026-12-04): trusted publishing from a tagged release
   (GitHub environment `pypi`, `pypa/gh-action-pypi-publish`), TestPyPI first.
-- Carry over what changed in BrainBeats-py (`python-port` branch) after 2026-12-04 15:40,
-  e.g. the HEP and EEG update to main: imports `functions.` -> `brainbeats.`, package in
-  `src/brainbeats`, tests without the `sys.path` lines. Then retire `python/` there.
-- `tests/data/*.npz` (6 MB: reference_hep_tf, regen_ica, regen_reference) are used by no
-  test: keep for the HEP tests to come, or drop.
+- The HEP and EEG update to main was carried over from BrainBeats-py (`python-port`) on
+  2026-12-04: nothing there is newer than here. Retire `python/` on that branch.
+- `tests/data/*.npz` (6 MB: reference_hep_tf, regen_ica, regen_reference, v1.6) are used
+  by no test: the HEP tests compare with the v1.7 references (tests/test_hep_parity.py).
+- CI runs no EEG-feature or HEP parity: the bundled subset is heart and HRV only. Small
+  public candidates from the full set: eeg/sample_1chan (70 kB), eeg/units (0.3 MB),
+  hep/units (34 kB), hep/tf_direct (1.1 MB); the run_hep cases are 14-63 MB each.
 - `import brainbeats` takes ~2 s (SciPy submodules imported by every module).
 
 ## Python port (from the python-port TODO, 2026-12-04)
@@ -21,14 +23,17 @@
   the repository, except the sample-recording subset in tests/data/parity: regenerate them
   whenever main's heart or HRV code changes (the exporters skip existing files: write to a
   new folder); BB_PARITY_REQUIRE=1 makes missing references an error.
-- run_hep has no test and is behind main (v1.6+: HRPC p-values from an exponential tail,
-  'hep_surrogate_mode' 'shuffle' renamed 'random', cfa_amplitude [QRS late], 0.5-Hz HEP
-  high-pass, surrogates, 'hep_level', 'heart_removal'); get_eeg_features still uses the old
-  fuzzy entropy and fractal volatility (main: bb_fuzzy_fractal; do not pool the two);
-  command-line default low-pass 40 Hz for features; eeg_norm 2 = relative power; band
-  values no longer rounded.
-- process_heart returns 0-based hep_beats and detected_beats, run_hep expects 1-based;
-  heart channels come in the user's order (pop_select: dataset order), which decides exact
+- HEP, open: run_hep's clean_eeg (eegprep: bad epochs, ICA, ICLabel, IC removal) is tested
+  to run only, not against MATLAB (different ICA). Not ported: the figures, the ICA-copy
+  options (ica_cont, ica_asr, ica_epochs, ica_srate), GEDAI, the 'ica_ecg' and
+  'ica_caracas' heart removals. Without Picard (pip install eegprep[picard]) icamethod 1
+  fails (runica works).
+- remove_heart_regression and estimate_pat_eeg are still v1.6 ports (1-based beats inside;
+  run_hep passes Rpeaks + 1); keep_heart's filter is eegprep's pop_eegfiltnew.
+- compute_fe, fractal_volatility and compute_psd (v1.6) are no longer exported or used
+  (bb_fuzzy_fractal, bb_compute_psd replace them): delete them and their tests in
+  test_features_mode.py.
+- Heart channels come in the user's order (pop_select: dataset order), which decides exact
   ties.
 - Long recordings: clean_rr's adaptive rule re-classifies the series for each ectopic beat
   (32 s for 20k beats with 200, as MATLAB's algorithm); Lomb-Scargle on a 24-h series took

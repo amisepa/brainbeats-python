@@ -8,9 +8,13 @@ analysis of EEG and cardiovascular signals.
 **Status, version 0.1 (alpha).** The heart and HRV side gives the same results as the
 MATLAB plugin on the parity references: BrainBeats' sample recording, 64 ECG and PPG
 recordings of ds003838 and 48 MIT-BIH records (beats, signal quality, NN intervals, HRV
-features, heart rhythm coherence). The heartbeat-evoked potentials (`run_hep`) and the EEG
-features (`get_eeg_features`) are **experimental**: behind the MATLAB plugin, not checked
-against it, and they issue an `ExperimentalWarning`. Use the MATLAB BrainBeats for those.
+features, heart rhythm coherence). The EEG features (`get_eeg_features`) and the
+heartbeat-evoked potentials (`run_hep`: epochs, QRS map of the cardiac field artifact,
+HRSP, HRPC and the surrogate heartbeat control, with MATLAB's random draws) give the same
+results on BrainBeats' sample recording and a ds003838 recording. Not checked against
+MATLAB: `run_hep`'s EEG cleaning (`clean_eeg`: bad epochs, ICA, ICLabel; the ICA differs),
+and its regression removal of the heart field and EEG estimate of the pulse arrival time
+(ports of BrainBeats 1.6).
 
 ## Install
 
@@ -21,8 +25,8 @@ pip install .
 ```
 
 Optional parts: `pip install ".[tables]"` adds pandas for the feature tables
-(`extract_features`); `pip install ".[hep]"` adds eegprep for the experimental
-heartbeat-evoked potentials (Python 3.12 or later).
+(`extract_features`); `pip install ".[hep]"` adds eegprep, which `run_hep` needs for EEG
+cleaning, ICA and ICLabel at the IC level, `keep_heart` and saving (Python 3.12 or later).
 
 ## Quick example
 
@@ -96,7 +100,8 @@ pytest
 ```
 
 The synthetic tests and a subset of the MATLAB parity references (BrainBeats' sample
-recording, in `tests/data/parity`) run anywhere. The full references (~650 MB, written by
+recording, in `tests/data/parity`: heart and HRV) run anywhere. The full references
+(~650 MB, with the EEG-feature and HEP cases, written by
 `tests/matlab/export_*_reference.m` from the MATLAB plugin) are not in the repository:
 point `BB_PARITY_DIR` at them, and set `BB_PARITY_REQUIRE=1` to make a missing part an
 error instead of skipped tests.

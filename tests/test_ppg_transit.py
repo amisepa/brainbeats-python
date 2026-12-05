@@ -34,7 +34,7 @@ def _ecg(beats, fs, n_sec, seed=2):
 
 
 def _ppg_beats(beats):
-    return np.round((beats + PAT) * FS) + 1           # 1-based samples
+    return np.round((beats + PAT) * FS)               # 0-based samples
 
 
 def _cardio(labels, data, srate):
@@ -45,7 +45,7 @@ def _cardio(labels, data, srate):
 def test_number():
     pk = _ppg_beats(_beats(60))
     out, info = ppg_transit_shift({'ppg_transit': 100}, None, None, FS, pk)
-    np.testing.assert_array_equal(out, (pk - 25)[pk - 25 >= 1])
+    np.testing.assert_array_equal(out, (pk - 25)[pk - 25 >= 0])
     assert info['method'] == 'user'
 
 

@@ -1,249 +1,238 @@
 """get_eeg_features - EEG features in the time, frequency and nonlinear
 domains for each channel.
 
-Python port of BrainBeats functions/get_eeg_features.m: time (rms, mode,
-var, skewness, kurtosis, iqr); frequency (Welch PSD, conventional or
-individualized band powers, qEEG absolute/relative powers and ratios, IAF
-via the restingIAF method, alpha asymmetry); nonlinear (fractal dimension,
-fuzzy entropy at m=2, r=.15, n=2, tau=1 on data resampled to ~90 Hz when
-fs > 100 Hz).
+Python port of BrainBeats functions/get_eeg_features.m (main):
+  time      - rms, var, skewness, kurtosis (bias-corrected, as MATLAB's flag
+              0), iqr (MATLAB prctile)
+  frequency - Welch PSD (bb_compute_psd), mean band power in the units of
+              eeg_norm (0 uV^2/Hz, 1 dB, 2 share of the channel's total
+              power) over half-open bands [lower upper) (the last closed):
+              delta f(1)-4, theta 4-8, alpha 8-13, beta 13-30, gamma
+              30-fRange(2) Hz, or with eeg_freqbounds 'individualized' the
+              alpha bounds from get_freqBounds (median over channels);
+              band values not rounded
+  qeeg      - absolute and relative band power, total power, ratios, peak
+              alpha frequency (maximum at 7-13 Hz), median and 90% spectral
+              edge frequencies (cumulative power at the bins' upper edges)
+  IAF       - alpha centre of gravity per channel and mean (restingIAF,
+              rounded to 3 decimals); alpha asymmetry ln(right) - ln(left)
+              (compute_asymmetry, rounded to 3 decimals)
+  nonlinear - fuzzy entropy and fractal dimension (bb_fuzzy_fractal, the
+              ASCENT 2.2 computations) on data resampled to ~90 Hz (MATLAB
+              rat(90/fs, 1e-4) and resample) when fs > 100 Hz
 
-Copyright (C) Cedric Cannard, 2023 (MATLAB); Python port 2026-10.
+Returns (features, params) with the defaults used added to params
+(eeg_frange, eeg_wintype, eeg_winlen, eeg_winoverlap, eeg_freqbounds,
+eeg_norm, asy_norm, ascent_version). Asymmetry pair indices are 0-based.
+
+Copyright (C) Cedric Cannard, 2023 (MATLAB); Python port 2026.
 """
 from __future__ import annotations
 
-import numpy as np
-from scipy.stats import iqr, kurtosis, skew
+import warnings
 
+import numpy as np
+
+from .bb_compute_psd import bb_compute_psd
+from .bb_fuzzy_fractal import bb_fuzzy_fractal
 from .compute_asymmetry import compute_asymmetry
-from .compute_fe import compute_fe
-from .compute_psd import compute_psd
-from .fractal_volatility import fractal_volatility
+from .mlmath import median, prctile, round_dec, round_int
+from .mlspec import rat, resample
 from .resting_iaf import get_freqBounds, resting_iaf
-from .resample_NN import resample_NN  # noqa: F401  (parity helper)
 
 __all__ = ['get_eeg_features']
 
-
-def _mode_row(x):
-    """MATLAB mode(signals, 2): most frequent value per row."""
-    vals, counts = np.unique(x[~np.isnan(x)], return_counts=True)
-    return vals[np.argmax(counts)] if vals.size else np.nan
+_EPS = np.finfo(float).eps
+_BANDS = ('delta', 'theta', 'alpha', 'beta', 'gamma')
 
 
-def _resample_90(signals, fs):
-    """MATLAB resample(sig, p, q) to 90 Hz via rat(new_fs/fs, 1e-4)."""
-    from fractions import Fraction
-    fr = Fraction(90.0 / float(fs)).limit_denominator(10 ** 9)
-    # MATLAB rat with 1e-4 tolerance: find smallest p/q with |p/q - 90/fs| < 1e-4
-    p_found, q_found = None, None
-    for q in range(1, 5001):
-        p = round(90.0 * q / fs)
-        if p == 0:
-            continue
-        err = abs(p / q - 90.0 / fs)
-        if err < 1e-4:
-            p_found, q_found = p, q
-            break
-    if p_found is None:
-        p_found, q_found = fr.numerator, fr.denominator
-    from scipy.signal import resample as sp_resample
-    n_out = int(np.ceil(signals.shape[1] * p_found / q_found))
-    out = np.empty((signals.shape[0], n_out))
-    for i in range(signals.shape[0]):
-        out[i] = sp_resample(signals[i], n_out, window=('kaiser', 5.0))
-    return out, fs * p_found / q_found
+def _band_mask(f, bands, i):
+    """Bins of band i (0-based): [lower upper), the last band [lower upper]."""
+    if i == bands.shape[0] - 1:
+        return (f >= bands[i, 0]) & (f <= bands[i, 1])
+    return (f >= bands[i, 0]) & (f < bands[i, 1])
+
+
+def _moments(X):
+    """MATLAB skewness(X, 0, 2) and kurtosis(X, 0, 2)."""
+    n = X.shape[1]
+    x0 = X - X.mean(axis=1, keepdims=True)
+    s2 = np.mean(x0 ** 2, axis=1)
+    m3 = np.mean(x0 ** 3, axis=1)
+    m4 = np.mean(x0 ** 4, axis=1)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        sk = m3 / s2 ** 1.5
+        ku = m4 / s2 ** 2
+    if n > 2:
+        sk = sk * np.sqrt(n * (n - 1)) / (n - 2)
+    else:
+        sk = np.full_like(sk, np.nan)
+    if n > 3:
+        ku = ((n + 1) * ku - 3 * (n - 1)) * (n - 1) / ((n - 2) * (n - 3)) + 3
+    else:
+        ku = np.full_like(ku, np.nan)
+    return sk, ku
+
+
+def _get(params, key, default):
+    v = params.get(key)
+    if v is None or (np.size(v) == 0 and not isinstance(v, str)):
+        params[key] = default
+        return default
+    return v
 
 
 def get_eeg_features(signals, params):
-    """signals: (channels x samples, uV). Reads params eeg_time/eeg_frequency/
-    eeg_nonlinear (+fs, chanlocs; defaults eeg_frange [1 40], eeg_wintype
-    'hamming', eeg_winlen 2, eeg_winoverlap 50, eeg_freqbounds
-    'conventional', eeg_norm 1, asy_norm False). Returns (features dict,
-    params).
-
-    Experimental: behind the MATLAB get_eeg_features (old fuzzy entropy and
-    fractal volatility) and not checked against it."""
-    from ._experimental import warn_experimental
-    warn_experimental('get_eeg_features')
-    signals = np.asarray(signals, float)
-    n_chan = signals.shape[0]
+    """signals: channels x samples (uV). params: fs and chanlocs (required),
+    eeg_time, eeg_frequency, eeg_nonlinear, and the options of the module
+    header. Returns (features, params)."""
+    params = dict(params)
+    X = np.atleast_2d(np.asarray(signals, float))
     fs = params.get('fs')
     if not fs:
-        raise ValueError("get_eeg_features: params['fs'] is required")
+        raise ValueError("get_eeg_features: params['fs'] (EEG sampling rate) is required.")
+    chanlocs = params.get('chanlocs')
+    if chanlocs is None:
+        raise ValueError("get_eeg_features: params['chanlocs'] (EEG channel locations) is required.")
+    n_chan = X.shape[0]
+    do_time = bool(params.get('eeg_time'))
+    do_freq = bool(params.get('eeg_frequency'))
+    do_nl = bool(params.get('eeg_nonlinear'))
     feats = {}
 
-    # ---- Time domain ------------------------------------------------------
-    if params.get('eeg_time'):
+    if do_freq:
+        fRange = _get(params, 'eeg_frange', [1, 40])
+        if (params.get('clean_eeg') and params.get('lowpass') is not None
+                and params['lowpass'] < fRange[1]):
+            warnings.warn(f"The low-pass filter ({params['lowpass']:g} Hz) is below the top of the "
+                          f'EEG frequency range ({fRange[1]:g} Hz): the highest band is attenuated.')
+        wintype = _get(params, 'eeg_wintype', 'hamming')
+        winlen = _get(params, 'eeg_winlen', 2)
+        overlap = _get(params, 'eeg_winoverlap', 50)
+        freqbounds = str(_get(params, 'eeg_freqbounds', 'conventional')).lower()
+        eeg_norm = _get(params, 'eeg_norm', 1)
+        asy_norm = bool(_get(params, 'asy_norm', False))
+
+    print('----------------------------------------------------')
+    print('               Extracting EEG features ')
+    print('----------------------------------------------------')
+
+    # ---- time domain
+    if do_time:
         print('Calculating time-domain EEG features...')
-        feats['time'] = {
-            'rms': np.sqrt((signals ** 2).mean(axis=1)),
-            'mode': np.array([_mode_row(s) for s in signals]),
-            'var': signals.var(axis=1, ddof=1),
-            'skewness': skew(signals, axis=1, bias=False, nan_policy='omit'),
-            'kurtosis': kurtosis(signals, axis=1, fisher=False, bias=False,
-                                 nan_policy='omit'),
-            'iqr': iqr(signals, axis=1),
-        }
+        sk, ku = _moments(X)
+        q = np.array([prctile(row, [25, 75]) for row in X])
+        feats['time'] = {'rms': np.sqrt(np.mean(X ** 2, axis=1)),
+                         'var': X.var(axis=1, ddof=1),
+                         'skewness': sk, 'kurtosis': ku,
+                         'iqr': q[:, 1] - q[:, 0]}
 
-    # ---- Frequency domain -------------------------------------------------
-    if params.get('eeg_frequency'):
-        fRange = params.get('eeg_frange') or [1, 40]
-        params.setdefault('eeg_frange', fRange)
-        wintype = params.get('eeg_wintype') or 'hamming'
-        params.setdefault('eeg_wintype', wintype)
-        winlen = params.get('eeg_winlen') or 2
-        params.setdefault('eeg_winlen', winlen)
-        overlap = params.get('eeg_winoverlap') or 50
-        params.setdefault('eeg_winoverlap', overlap)
-        freqbounds = str(params.get('eeg_freqbounds', 'conventional')).lower()
-        params.setdefault('eeg_freqbounds', freqbounds)
-        eeg_norm = params.get('eeg_norm', 1)
-        params.setdefault('eeg_norm', eeg_norm)
-        asy_norm = params.get('asy_norm', False)
-        params.setdefault('asy_norm', asy_norm)
-
-        _, _, f = compute_psd(signals[0], fs * winlen, wintype, overlap,
-                              None, fs, fRange, 'psd')
-        f = np.asarray(f)
-        bands = np.array([[f[0], 3.0], [4.0, 7.0], [8.0, 13.0],
-                          [13.0, 30.0], [30.0, fRange[1]]])
+    # ---- frequency domain
+    if do_freq:
+        PWR, PWR_DB, f = bb_compute_psd(X, fs * winlen, wintype, overlap, None, fs, fRange, 'psd')
+        PWR, PWR_DB = np.atleast_2d(PWR), np.atleast_2d(PWR_DB)
+        bands = np.array([[f[0], 4], [4, 8], [8, 13], [13, 30], [30, fRange[1]]], float)
 
         if freqbounds == 'individualized':
             print('Estimating individualized alpha band bounds...')
-            pwr_all, _, _ = compute_psd(signals, fs * winlen, wintype, overlap,
-                                        None, fs, fRange, 'psd')
-            bounds = []
-            for iC in range(n_chan):
+            ab = np.full((n_chan, 2), np.nan)
+            for i in range(n_chan):
                 try:
-                    b, _ = get_freqBounds(pwr_all[iC], f, fs, [7, 14],
-                                          fs * winlen, 1)
-                    if np.all(np.isfinite(b)):
-                        bounds.append(b)
-                except Exception:
+                    ab[i] = get_freqBounds(PWR[i], f, fs, [7, 14], fs * winlen, 1)[0]
+                except Exception:          # MATLAB: try ... catch, end
                     pass
-            if bounds:
-                alphaBounds = np.median(np.asarray(bounds), axis=0)
-                if (np.all(np.isfinite(alphaBounds))
-                        and alphaBounds[0] > bands[1, 0]
-                        and alphaBounds[1] < bands[3, 1]):
-                    bands[1, 1] = alphaBounds[0]
-                    bands[2, :] = alphaBounds
-                    bands[3, 0] = alphaBounds[1]
-                    print(f'Individualized alpha band: {alphaBounds[0]:.2f}-'
-                          f'{alphaBounds[1]:.2f} Hz')
-                else:
-                    print('WARNING: no alpha peak detected to individualize the '
-                          "frequency bands. Using conventional bands.")
+            ab = ab[~np.isnan(ab).any(axis=1)]
+            alpha_b = (np.array([median(ab[:, 0]), median(ab[:, 1])]) if ab.size
+                       else np.array([np.nan, np.nan]))
+            if (np.all(~np.isnan(alpha_b)) and alpha_b[0] > bands[1, 0]
+                    and alpha_b[1] < bands[3, 1]):
+                bands[1, 1] = alpha_b[0]
+                bands[2] = alpha_b
+                bands[3, 0] = alpha_b[1]
+                print(f'Individualized alpha band: {alpha_b[0]:.2f}-{alpha_b[1]:.2f} Hz ')
+            else:
+                warnings.warn('No alpha peak detected to individualize the frequency bands. '
+                              'Using conventional bands.')
 
         df = float(np.mean(np.diff(f)))
-        PWR = np.empty((n_chan, f.size))
-        band_pwr = {b: np.empty(n_chan) for b in
-                    ('delta', 'theta', 'alpha', 'beta', 'gamma')}
-        qeeg = {k: np.empty(n_chan) for k in
-                ('delta_abs', 'theta_abs', 'alpha_abs', 'beta_abs', 'gamma_abs',
-                 'total_abs', 'delta_rel', 'theta_rel', 'alpha_rel', 'beta_rel',
-                 'gamma_rel', 'alpha_theta', 'theta_beta', 'alpha_beta',
-                 'alpha_tplusb', 'iaf', 'median', 'sef90')}
-        n_idx = [f >= bands[0, 0], f <= bands[1, 1], np.zeros(f.size, bool)]
-        idxD = (f >= bands[0, 0]) & (f <= bands[0, 1])
-        idxT = (f >= bands[1, 0]) & (f <= bands[1, 1])
-        idxA = (f >= bands[2, 0]) & (f <= bands[2, 1])
-        idxB = (f >= bands[3, 0]) & (f <= bands[3, 1])
-        idxG = (f >= bands[4, 0]) & (f <= bands[4, 1])
+        masks = [_band_mask(f, bands, i) for i in range(5)]
         print('Calculating band-power on each EEG channel:')
-        for iC in range(n_chan):
-            pwr, pwr_db, _ = compute_psd(signals[iC], fs * winlen, wintype,
-                                         overlap, None, fs, fRange, 'psd')
-            PWR[iC] = pwr
+        band_val = np.full((n_chan, 5), np.nan)
+        q = {k: np.full(n_chan, np.nan) for k in
+             ('delta_abs', 'theta_abs', 'alpha_abs', 'beta_abs', 'gamma_abs', 'total_abs',
+              'delta_rel', 'theta_rel', 'alpha_rel', 'beta_rel', 'gamma_rel',
+              'alpha_theta', 'theta_beta', 'alpha_beta', 'alpha_tplusb',
+              'paf', 'median', 'sef90')}
+        a_search = (f >= 7) & (f <= 13)
+        edges = np.concatenate([[f[0] - df / 2], f + df / 2])
+        for i in range(n_chan):
+            pwr, pdb = PWR[i], PWR_DB[i]
             if eeg_norm == 0:
-                bp = [pwr[m].mean() for m in (idxD, idxT, idxA, idxB, idxG)]
+                band_val[i] = [np.mean(pwr[m]) for m in masks]
             elif eeg_norm == 1:
-                bp = [pwr_db[m].mean() for m in (idxD, idxT, idxA, idxB, idxG)]
-            else:
-                bp = [pwr[m].mean() for m in (idxD, idxT, idxA, idxB, idxG)]
-                bp = np.asarray(bp) / pwr.sum()
-            for key, v in zip(('delta', 'theta', 'alpha', 'beta', 'gamma'), bp):
-                band_pwr[key][iC] = v
-            tot = float(pwr.sum() * df)
-            qeeg['total_abs'][iC] = tot
-            absP = [float(pwr[m].sum() * df) for m in (idxD, idxT, idxA, idxB, idxG)]
-            for key, v in zip(('delta_abs', 'theta_abs', 'alpha_abs', 'beta_abs',
-                               'gamma_abs'), absP):
-                qeeg[key][iC] = v
-            den = max(tot, np.finfo(float).eps)
-            for key, v in zip(('delta_rel', 'theta_rel', 'alpha_rel', 'beta_rel',
-                               'gamma_rel'), absP):
-                qeeg[key][iC] = v / den
-            qeeg['alpha_theta'][iC] = absP[2] / max(absP[1], np.finfo(float).eps)
-            qeeg['theta_beta'][iC] = absP[1] / max(absP[3], np.finfo(float).eps)
-            qeeg['alpha_beta'][iC] = absP[2] / max(absP[3], np.finfo(float).eps)
-            qeeg['alpha_tplusb'][iC] = (absP[2] / max(absP[1] + absP[3],
-                                                      np.finfo(float).eps))
-            aSearch = (f >= 7) & (f <= 13)
-            qeeg['iaf'][iC] = (f[aSearch][np.argmax(pwr[aSearch])]
-                               if aSearch.any() else np.nan)
-            cs = np.cumsum(pwr) * df
+                band_val[i] = [np.mean(pdb[m]) for m in masks]
+            tot = np.sum(pwr) * df
+            absb = [np.sum(pwr[m]) * df for m in masks]
+            den = max(tot, _EPS)
+            q['total_abs'][i] = tot
+            for b, v in zip(_BANDS, absb):
+                q[b + '_abs'][i] = v
+                q[b + '_rel'][i] = v / den
+            if eeg_norm == 2:
+                band_val[i] = [q[b + '_rel'][i] for b in _BANDS]
+            aD, aT, aA, aB, aG = absb
+            q['alpha_theta'][i] = aA / max(aT, _EPS)
+            q['theta_beta'][i] = aT / max(aB, _EPS)
+            q['alpha_beta'][i] = aA / max(aB, _EPS)
+            q['alpha_tplusb'][i] = aA / max(aT + aB, _EPS)
+            if a_search.any():
+                q['paf'][i] = f[a_search][int(np.argmax(pwr[a_search]))]
+            cs = np.concatenate([[0.0], np.cumsum(pwr)]) * df
             if cs[-1] > 0:
-                qeeg['median'][iC] = np.interp(0.5 * cs[-1], cs, f)
-                qeeg['sef90'][iC] = np.interp(0.9 * cs[-1], cs, f)
-            else:
-                qeeg['median'][iC] = qeeg['sef90'][iC] = np.nan
-        feats['frequency'] = {'freqs': f, 'pwr': PWR, 'bands': bands}
-        if int(eeg_norm) >= 1:                       # MATLAB: pwr in dB
-            feats['frequency']['pwr'] = 10.0 * np.log10(np.maximum(PWR, 1e-20))
-        feats['frequency'].update({k: np.round(v, 3)
-                                   for k, v in band_pwr.items()})
-        feats['qeeg'] = qeeg
+                q['median'][i] = np.interp(0.5 * cs[-1], cs, edges)
+                q['sef90'][i] = np.interp(0.9 * cs[-1], cs, edges)
 
-        # ---- IAF (restingIAF) ------------------------------------------
-        print('Attempting to find the individual alpha frequency (IAF) for '
-              'each EEG channel...')
-        try:
-            pSum, pChans = resting_iaf(signals, [1, 30], [7, 14], 11, 5,
-                                       fs=fs, cmin=1)
-            feats['frequency']['IAF_mean'] = round(float(pSum['cog']), 3)
-            feats['frequency']['IAF'] = np.round(pChans['cogs'], 3)
-            if np.isfinite(pSum['cog']):
-                print(f'Mean IAF across all channels: {pSum["cog"]:g}')
-        except Exception as exc:
-            print(f'IAF estimation failed: {exc}')
-            feats['frequency']['IAF'] = np.full(n_chan, np.nan)
+        freq = {'freqs': f, 'pwr': PWR if eeg_norm == 0 else PWR_DB}
+        for j, b in enumerate(_BANDS):
+            freq[b] = band_val[:, j]
+        freq['bands'] = bands
+        feats['frequency'] = freq
+        feats['qeeg'] = q
 
-        # ---- Alpha asymmetry -------------------------------------------
-        if n_chan > 1:
-            alpha_pwr = PWR[:, (f >= bands[2, 0]) & (f <= bands[2, 1])].mean(
-                axis=1, where=np.isfinite(PWR[:, (f >= bands[2, 0]) &
-                                              (f <= bands[2, 1])]))
-            alpha_pwr = np.nanmean(
-                PWR[:, (f >= bands[2, 0]) & (f <= bands[2, 1])], axis=1)
+        # Individual alpha frequency (alpha centre of gravity, restingIAF)
+        print('Attempting to find the individual alpha frequency (IAF) for each EEG channel...')
+        pSum, pChans, _ = resting_iaf(X, n_chan, 1, [1, 30], round_int(fs), [7, 14], 11, 5)
+        freq['IAF_mean'] = round_dec(pSum['cog'], 3)
+        freq['IAF'] = round_dec(pChans['gravs'], 3)
+        if not np.isnan(freq['IAF_mean']):
+            print(f"Mean IAF across all channels: {freq['IAF_mean']:g} ")
+        elif np.all(np.isnan(freq['IAF'])):
+            warnings.warn('Failed to find the IAF on all EEG channels. This can be due to improperly '
+                          'preprocessed data or lack of alpha peak in the power spectral distribution.')
+
+        # Alpha asymmetry (on uV^2/Hz)
+        if len(np.atleast_1d(chanlocs)) > 1:
+            alpha_pwr = np.nanmean(PWR[:, masks[2]], axis=1)
             tot_pwr = np.nanmean(PWR, axis=1)
-            asy, pairLabels, pairNums = compute_asymmetry(
-                alpha_pwr, asy_norm, params['chanlocs'], False,
-                tot_pwr if asy_norm else None)
-            feats['frequency']['asymmetry'] = np.round(asy, 3)
-            feats['frequency']['asymmetry_pairs_labels'] = list(pairLabels)
-            feats['frequency']['asymmetry_pairs_num'] = pairNums
+            asy, labels, nums = compute_asymmetry(alpha_pwr, asy_norm, chanlocs, False, tot_pwr)
+            freq['asymmetry'] = round_dec(asy, 3)
+            freq['asymmetry_pairs_labels'] = labels
+            freq['asymmetry_pairs_num'] = nums
         else:
-            print('WARNING: only one EEG channel: alpha asymmetry skipped.')
+            warnings.warn('Only one EEG channel detected. Cannot compute alpha asymmetry.')
 
-    # ---- Nonlinear domain -------------------------------------------------
-    if params.get('eeg_nonlinear'):
-        print('Computing EEG nonlinear features...')
+    # ---- nonlinear domain (fuzzy entropy, fractal dimension)
+    if do_nl:
+        print('Computing EEG features in the nonlinear-domain (this may take a while)...')
+        Xn, fsn = X, fs
         if fs > 100:
-            new_fs = 90
-            print(f'Resampling EEG data to {new_fs} Hz...')
-            signals_use, fs_use = _resample_90(signals, fs)
-        else:
-            signals_use, fs_use = signals, fs
-            new_fs = fs_use
-        FD = np.empty(signals_use.shape[0])
-        FE = np.empty(signals_use.shape[0])
-        for iC in range(signals_use.shape[0]):
-            print(f'  channel {iC + 1}...')
-            fd, _sd = fractal_volatility(signals_use[iC])
-            fe, _p = compute_fe(signals_use[iC], 2, 0.15, 2, 1)
-            FD[iC], FE[iC] = fd, fe
-        feats['nonlinear'] = {'FD': FD, 'FE': FE}
+            p, qq = rat(90 / fs, 1e-4)
+            fsn = fs * p / qq
+            print(f'Resampling EEG data to {round_dec(fsn, 2):g} Hz to avoid memory issues and '
+                  'increase speed... ')
+            Xn = resample(X, p, qq)
+        fe, fd, params['ascent_version'] = bb_fuzzy_fractal(Xn, 2, .15, 2, 1,
+                                                            bool(params.get('parpool')))
+        feats['nonlinear'] = {'FD': fd, 'FE': fe}
 
     return feats, params

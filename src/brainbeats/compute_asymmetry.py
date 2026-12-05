@@ -1,10 +1,12 @@
 """compute_asymmetry - Alpha asymmetry on symmetric electrode pairs:
-ln(alpha_left + eps) - ln(alpha_right + eps).
+ln(alpha_right + eps) - ln(alpha_left + eps) (positive: relatively more
+left-hemisphere activity; before BrainBeats 1.6, left - right).
 
 Python port of BrainBeats functions/compute_asymmetry.m (Allen et al. 2004;
 Smith et al. 2017). Each LEFT electrode (Y > tol) is paired with the RIGHT
 electrode (Y < -tol) closest to its mirror position XYZ .* [1 -1 1] (within
-10% of the head radius); midline ('z') labels are excluded. Returns
+10% of the head radius); pairs whose labels contain a lowercase 'z'
+(midline) are excluded, case-sensitive as MATLAB's contains. Returns
 (asy, pairLabels, pairNums) with pairNums [left right] 0-based indices.
 
 Copyright (C) Cedric Cannard, 2023 (MATLAB); Python port 2026-10.
@@ -70,7 +72,7 @@ def compute_asymmetry(alpha_pwr, norm, chanlocs, vis=False, tot_pwr=None):
     pairLabels = [pairLabels[i] for i in ok]
 
     # drop pairs touching midline ('z') electrodes, if any slipped through
-    keep = [i for i, lab in enumerate(pairLabels) if 'z' not in lab.lower()]
+    keep = [i for i, lab in enumerate(pairLabels) if 'z' not in lab]
     pairNums = pairNums[keep] if keep else np.empty((0, 2))
     pairLabels = [pairLabels[i] for i in keep]
     if len(pairNums) != len(pairLabels):
@@ -85,5 +87,5 @@ def compute_asymmetry(alpha_pwr, norm, chanlocs, vis=False, tot_pwr=None):
     asy = np.full(len(pairLabels), np.nan)
     for iPair in range(len(pairLabels)):
         left, right = pairNums[iPair]
-        asy[iPair] = alpha_log[int(left)] - alpha_log[int(right)]
+        asy[iPair] = alpha_log[int(right)] - alpha_log[int(left)]
     return asy, pairLabels, pairNums.astype(int)

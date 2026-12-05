@@ -1,12 +1,12 @@
-"""Unit tests for the MATLAB-semantics primitives (no MATLAB needed)."""
+"""Unit tests for the MATLAB-semantics primitives and the HEP time-frequency
+helpers (no MATLAB needed; test_hep_parity.py compares them with MATLAB)."""
+
 import numpy as np
-import pytest
 
 from brainbeats.matlab_utils import (matlab_round, fdr_bh, grubbs_outliers,
                                      percentile_matlab)
-from brainbeats.compute_hep_tf import (valid_beats, _tf_stats, morlet_kernels_bb,
-                                       surrogate_trains, surrogate_stats,
-                                       compute_hep_tf)
+from brainbeats.compute_hep_tf import (valid_beats, _tf_stats, _tf_stats_many, morlet_kernels,
+                                       run_extent, tfce_time, compute_hep_tf)
 
 
 def test_matlab_round():
@@ -32,9 +32,7 @@ def test_fdr_bh():
     s = np.sort(p)
     adj = np.minimum.accumulate((s * m / np.arange(1, m + 1))[::-1])[::-1]
     assert np.allclose(q, np.minimum(adj, 1))
-    # monotone in p (weakly)
     assert np.all(np.diff(q[np.argsort(p)]) >= -1e-12)
-    # NaN handling
     assert np.isnan(fdr_bh(np.array([np.nan])))[0]
 
 
@@ -44,117 +42,94 @@ def test_grubbs_matches_isoutlier_semantics():
     x[[10, 150]] += 20          # two clear outliers (isoutlier finds both, iterated)
     mask = grubbs_outliers(x)
     assert set(np.flatnonzero(mask)) == {10, 150}
-    # clean data: no outliers
     assert not grubbs_outliers(rng.normal(size=200)).any()
-    # n < 3: no outliers
     assert not grubbs_outliers(np.array([1.0, 2.0])).any()
 
 
 def test_valid_beats():
-    # 1-based beats; window [-10 10] samples, half=5, n_pts=100
-    b = np.array([1, 20, 90, 95])
-    v = valid_beats(b, (-10, 10), 5, 100, None)
-    # b=1: a=1-10-5=-14 <1 invalid; 20 ok; 90: z=90+10+5=105>100 invalid; 95 invalid
-    assert list(np.flatnonzero(v)) == [1]
-    # boundary
-    bnd = [30]
-    v = valid_beats(np.array([20, 22]), (-10, 10), 5, 100, bnd)
-    # beat 22: window 12..37 contains 30 -> invalid; beat 20: 10..36 -> invalid too (30>10, 30<36)
-    assert not v.any()
-    # beat 25: window 10..35 contains 30 -> invalid
+    # 0-based beats; window [-10 10] samples, half 5, 100 samples (0..99)
+    v = valid_beats(np.array([14, 15, 84, 85]), (-10, 10), 5, 100)
+    assert list(v) == [False, True, True, False]          # a = b - 15 >= 0, z = b + 15 <= 99
+    # a discontinuity strictly inside the window (a, z) excludes the beat
     assert not valid_beats(np.array([25]), (-10, 10), 5, 100, [30]).any()
-    v = valid_beats(np.array([45]), (-10, 10), 5, 100, [30])
-    assert v[0]          # window 30..50: bnd 30 not > 30 -> kept
+    assert valid_beats(np.array([45]), (-10, 10), 5, 100, [30])[0]       # window 30..60: at its edge
 
 
-def test_tf_stats_on_sinusoid():
+def test_tf_stats():
     fs = 100.0
-    f = 10.0
-    t = np.arange(0, 2, 1 / fs)
-    co = np.exp(2j * np.pi * f * t)          # unit sinusoid
-    beats = np.arange(21, 100)               # inside
-    t_idx = np.arange(1, 11)                 # arbitrary
-    pw, pc = _tf_stats(co, beats, t_idx, co.size)
+    t = np.arange(0, 4, 1 / fs)
+    beats = np.arange(20, 300, 7)
+    t_idx = np.arange(0, 10)
+    co = np.exp(2j * np.pi * 10 * t)                        # unit amplitude
+    pw, pc, pwi = _tf_stats(co, beats, t_idx)
     assert np.allclose(pw, 1.0)
-    # constant phase -> PPC = 1 (|sum z|^2 = N^2 -> 1 exactly)
-    co1 = np.ones(t.size, dtype=complex)
-    _, pc1 = _tf_stats(co1, beats, t_idx, co1.size)
-    assert np.allclose(pc1, 1.0)
-    # random phases -> PPC ~ 0 (unbiased)
+    pw1, pc1, pwi1 = _tf_stats(np.ones(t.size, complex), beats, t_idx)
+    assert np.allclose(pc1, 1.0) and np.allclose(pwi1, 0.0)  # phase-locked: PPC 1, no induced power
     rng = np.random.default_rng(0)
-    vals = []
-    for _ in range(20):
-        co2 = np.exp(1j * rng.uniform(0, 2 * np.pi, co.size))
-        _, pc2 = _tf_stats(co2, beats, t_idx, co.size)
-        vals.append(pc2.mean())
-    assert abs(np.mean(vals)) < 0.05
+    vals = [_tf_stats(np.exp(1j * rng.uniform(0, 2 * np.pi, t.size)), beats, t_idx)[1].mean()
+            for _ in range(20)]
+    assert abs(np.mean(vals)) < 0.05                        # PPC is unbiased: ~0 for random phases
+    # several beat sets at once (padded columns) = one set at a time
+    B = np.column_stack([beats, np.r_[beats[:-3], [beats[0]] * 3]])
+    n = np.array([beats.size, beats.size - 3])
+    co = np.exp(1j * rng.uniform(0, 2 * np.pi, t.size)) * (1 + rng.random(t.size))
+    pwS, pcS, pwiS = _tf_stats_many(co, B, n, t_idx)
+    for s in range(2):
+        ref = _tf_stats(co, B[:n[s], s], t_idx)
+        for got, r in zip((pwS[:, s], pcS[:, s], pwiS[:, s]), ref):
+            assert np.allclose(got, r, rtol=1e-12, atol=1e-14)
 
 
-def test_morlet_kernel_normalisation():
-    fs = 250.0
-    kernels, half = morlet_kernels_bb([4.0], fs, cycles=5.0)
-    w = kernels[0]
-    assert np.isclose(np.sum(np.abs(w)), 2.0)     # x2 amplitude normalisation
-    # peak amplitude of |coef| for a sinusoid of amplitude A is A (test offline)
-    # centre of the kernel is at the middle sample
-    assert w.size % 2 == 1
+def test_morlet_amplitude():
+    # a sinusoid of amplitude A gives |coefficient| = A at its frequency
+    fs, f, A = 250.0, 8.0, 3.0
+    n = 4096
+    sig = 5 / (2 * np.pi * np.array([f]))
+    W = morlet_kernels([f], sig, fs, n)
+    x = A * np.cos(2 * np.pi * f * np.arange(n) / fs)
+    co = np.fft.ifft(np.fft.fft(x) * W[0])
+    assert abs(np.abs(co[n // 2]) - A) < 0.01 * A
 
 
-def test_surrogate_rigid_min_shift():
-    fs = 250.0
-    beats = np.arange(100, 1000, 250)             # median IBI 250 samples (1 s)
-    trains, shifts = surrogate_trains(beats, n_surr=20, mode='rigid', fs=fs,
-                                      lims=(-75, 150), half=0, n_pts=4000)
-    assert len(trains) == 20
-    min_abs = int(matlab_round(0.25 * 250))       # 62 samples
-    assert np.all(np.abs(shifts) >= min_abs)
-
-
-def test_surrogate_shuffle_length():
-    fs = 250.0
-    all_beats = np.round(np.sort(np.cumsum(
-        np.concatenate([[100], rng_int(60, 90, 300)])))).astype(int)
-    beats = all_beats[valid_beats(all_beats, (-75, 150), 0, all_beats.max(), None)]
-    trains, _ = surrogate_trains(beats, n_surr=5, mode='shuffle', fs=fs,
-                                 all_beats=all_beats, lims=(-75, 150), half=0,
-                                 n_pts=all_beats.max())
-    for t in trains:
-        assert len(t) <= len(beats)
-        assert len(t) >= 10
-
-
-def rng_int(lo, hi, n):
-    return np.random.default_rng(1).integers(lo, hi, n)
+def test_run_extent_and_tfce():
+    M = np.array([[1, 1, 0, 1, 1, 1, 0, 0, 1]], bool).T
+    assert list(run_extent(M)[:, 0]) == [2, 2, 0, 3, 3, 3, 0, 0, 1]
+    Z = np.zeros((2, 20))
+    Z[0, 5:10] = 3.0
+    Z[1, 5:10] = -3.0
+    T = tfce_time(Z)
+    assert np.allclose(T[0], -T[1])                         # signed, symmetric
+    assert (T[0, 5:10] > 0).all() and (T[0, :5] == 0).all()
+    # a longer cluster of the same height scores higher
+    Z2 = np.zeros((1, 20))
+    Z2[0, 5:15] = 3.0
+    assert tfce_time(Z2)[0, 7] > T[0, 7]
 
 
 def test_compute_hep_tf_end_to_end():
-    """Synthetic: 10 Hz ring at 8 Hz bursts near R-peaks -> HRSP picks 8 Hz."""
+    """Synthetic 8-Hz bursts time-locked to the heartbeats: the HRSP and the
+    surrogate control find them; the same seed gives the same surrogates."""
     fs = 250.0
     n_pts = 60000
     t = np.arange(n_pts) / fs
     rng = np.random.default_rng(42)
     x = 0.5 * np.sin(2 * np.pi * 10 * t) + 0.05 * rng.normal(size=n_pts)
-    # bursts at 8 Hz time-locked to beats
-    # variable IBI (2000..2700 samples) so IBI-shuffle surrogates differ from
-    # the true train (a constant-IBI train reproduces itself when shuffled)
-    rng_b = np.random.default_rng(7)
-    ibi = rng_b.integers(2000, 2701, size=80)
-    beats = 2000 + np.cumsum(ibi); beats = beats[beats < n_pts - 1000].astype(float)
+    ibi = np.random.default_rng(7).integers(200, 271, size=230)      # 0.8-1.08 s
+    beats = 500 + np.cumsum(ibi)
+    beats = beats[beats < n_pts - 500]
     for b in beats:
-        i0 = int(b) - 100
-        x[i0:i0 + 200] += 2.0 * np.sin(2 * np.pi * 8 * np.arange(200) / fs)
-    tf, surr = compute_hep_tf(x, fs, beats, (-300, 600), freqs=np.arange(4, 21),
-                              n_surr=0)
-    # HEP at latency 0 has the burst average ~0 (sin over full cycles) but pow exists
-    assert tf['hep'].shape == (1, len(tf['hep_times']))
+        x[b:b + 50] += 2.0 * np.sin(2 * np.pi * 8 * np.arange(50) / fs)
+    tf, surr = compute_hep_tf(x, fs, beats, [-300, 600], {'freqs': np.arange(4, 21)})
+    assert surr is None
+    assert tf['hep'].shape == (1, tf['hep_times'].size)
     assert tf['hrsp'].shape == (1, 17, tf['times'].size)
-    # surrogate comparison runs and produces finite p in [1/(n+1), 1]
-    tf2, surr2 = compute_hep_tf(x, fs, beats, (-300, 600), freqs=np.arange(4, 13),
-                                n_surr=20, seed=3)
-    assert surr2['nSurr'] == 20
-    assert np.nanmax(surr2['hrsp']['p_fdr'] <= 1.0)
-    assert (surr2['hep']['p_fdr'] <= 1.0).all()
-    # the 8 Hz burst sits at +0..+800 ms; HRSP vs shuffled nulls should show it
-    # (weak assert: some point in the 8 Hz row significant)
+    opts = {'freqs': np.arange(4, 13), 'nSurr': 20, 'nSurrHep': 200, 'seed': 3}
+    tf2, s2 = compute_hep_tf(x, fs, beats, [-300, 600], opts)
+    _, s3 = compute_hep_tf(x, fs, beats, [-300, 600], opts)
+    assert s2['nSurr'] == 20 and s2['nSurrHep'] == 200
+    np.testing.assert_array_equal(s2['hrsp']['z'], s3['hrsp']['z'])
+    assert np.nanmax(s2['hrsp']['p_fdr']) <= 1.0 and (s2['hep']['p_fdr'] <= 1.0).all()
     i_f = list(tf2['freqs']).index(8.0)
-    assert (surr2['hrsp']['p_fdr'][0, i_f] < 0.05).any()
+    in_burst = (tf2['times'] >= 0) & (tf2['times'] <= 200)
+    assert (s2['hrsp']['p_tmax'][0, i_f, in_burst] < .05).any()
+    assert (s2['hep']['p_tmax'][0] < .05).any()

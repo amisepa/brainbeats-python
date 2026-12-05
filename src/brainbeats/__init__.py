@@ -4,8 +4,9 @@ EEG and cardiovascular signals (ECG, PPG). Alpha.
 
 Checked against MATLAB (identical results on the parity references: BrainBeats'
 sample recording, 64 ds003838 ECG and PPG recordings, 48 MIT-BIH records; see
-tests/): the heart and HRV side.
+tests/).
 
+Heart and HRV:
     analyze_heart      ECG/PPG array in -> beats, SQI, NN intervals, HRV features
                        (time, frequency with heart rhythm coherence, nonlinear)
     get_rr             beats of an ECG (Pan-Tompkins) or PPG (pulse onsets)
@@ -19,11 +20,18 @@ tests/): the heart and HRV side.
     get_hrv_coherence  heart rhythm coherence (HeartMath coherence score and ratio)
     run_features       features mode driver (HRV from a heart signal, NN or beat times)
 
-Experimental (behind the MATLAB plugin, not checked against it; they issue an
-ExperimentalWarning): heartbeat-evoked potentials (run_hep, needs eegprep:
-pip install brainbeats[hep], Python >= 3.12) and the EEG features
-(get_eeg_features), with their helpers (csd_transform, estimate_pat,
-estimate_pat_eeg, remove_heart_regression, compute_hep_tf, resting_iaf, ...).
+EEG features (tests/test_eeg_parity.py):
+    get_eeg_features   time, frequency (bb_compute_psd, resting_iaf, asymmetry), nonlinear
+
+Heartbeat-evoked potentials (tests/test_hep_parity.py; 0-based samples and heartbeats):
+    run_hep            HEP epochs, QRS map, prestim values, HRSP, HRPC, surrogates
+    compute_hep_tf     HRSP, HRPC and the surrogate heartbeat control (MATLAB's random draws)
+    cfa_map            QRS map of the cardiac field artifact and its stability
+
+run_hep needs eegprep (pip install brainbeats[hep], Python >= 3.12) for the EEG
+cleaning (clean_eeg), ICA and ICLabel at the IC level, keep_heart and saving.
+Not checked against MATLAB: clean_eeg (the ICA differs), and the v1.6 ports
+remove_heart_regression and estimate_pat_eeg.
 
 One module per MATLAB function (same names, snake_case). Sample indices are
 0-based; times in s unless named otherwise.
@@ -33,15 +41,17 @@ from __future__ import annotations
 __version__ = '0.1.0'
 
 from .heart import analyze_heart, HeartResult  # noqa: E401
-from ._experimental import ExperimentalWarning  # noqa: E401
 from .csd_transform import csd_transform_data, csd_matrix, get_gh  # noqa: E401
 from .estimate_pat import estimate_pat  # noqa: E401
 from .estimate_pat_eeg import estimate_pat_eeg  # noqa: E401
-from .remove_heart_regression import remove_heart_regression, cfa_amplitude  # noqa: E401
-from .compute_fe import compute_fe  # noqa: E401
-from .fractal_volatility import fractal_volatility  # noqa: E401
+from .remove_heart_regression import remove_heart_regression  # noqa: E401
+from .cfa import cfa_map, cfa_amplitude, cfa_report  # noqa: E401
+from .compute_hep_tf import compute_hep_tf  # noqa: E401
+from .run_hep import run_hep  # noqa: E401
+from .mlrand import RandStream  # noqa: E401
 from .resample_NN import resample_NN  # noqa: E401
-from .compute_psd import compute_psd, nextpow2  # noqa: E401
+from .bb_compute_psd import bb_compute_psd  # noqa: E401
+from .mlmath import nextpow2  # noqa: E401
 from .resting_iaf import resting_iaf, get_freqBounds, findF1, findF2  # noqa: E401
 from .compute_asymmetry import compute_asymmetry  # noqa: E401
 from .get_hrv_features import get_hrv_features  # noqa: E401
