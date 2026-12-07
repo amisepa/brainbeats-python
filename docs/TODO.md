@@ -3,7 +3,8 @@
 ## Release of the alpha (0.1.0)
 - On GitHub since 2026-12-07: amisepa/brainbeats-python (public), with the project URLs
   and the install line from GitHub. CI (`.github/workflows/tests.yml`: Linux, Windows,
-  macOS, Python 3.10 and 3.14, oldest NumPy/SciPy, wheel in a clean venv): first run with this push.
+  macOS, Python 3.10 and 3.14, oldest NumPy/SciPy, wheel in a clean venv): first run passed (2026-12-07, all 8 jobs).
+  `actions/upload-artifact@v4` runs on Node.js 20, deprecated: GitHub forces Node 24 on it.
 - PyPI (`brainbeats` was free on 2026-12-04): trusted publishing from a tagged release
   (GitHub environment `pypi`, `pypa/gh-action-pypi-publish`), TestPyPI first.
 - The HEP and EEG update to main was carried over from BrainBeats-py (`python-port`) on
