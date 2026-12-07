@@ -20,6 +20,12 @@ Heart and HRV:
     get_hrv_coherence  heart rhythm coherence (HeartMath coherence score and ratio)
     run_features       features mode driver (HRV from a heart signal, NN or beat times)
 
+Real time (brainbeats.stream: plain NumPy/SciPy, causal; tests/test_stream.py,
+tests/validate_stream.py):
+    HeartStream        ECG chunks (or R-R intervals) in -> beats ~0.4 s after each
+                       R peak, NN intervals, heart rhythm coherence every 5 s
+    QRSDetector, NNCleaner, CoherenceTracker   its three steps
+
 EEG features (tests/test_eeg_parity.py):
     get_eeg_features   time, frequency (bb_compute_psd, resting_iaf, asymmetry), nonlinear
 
@@ -68,3 +74,4 @@ from .get_sqi_ppg import get_sqi_ppg  # noqa: E401
 from .rpeak_qa import rpeak_qa  # noqa: E401
 from .get_hrv_coherence import get_hrv_coherence  # noqa: E401
 from .bb_fuzzy_fractal import bb_fuzzy_fractal  # noqa: E401
+from .stream import HeartStream, QRSDetector, NNCleaner, CoherenceTracker  # noqa: E401

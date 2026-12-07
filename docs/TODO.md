@@ -1,12 +1,9 @@
 # TODO
 
 ## Release of the alpha (0.1.0)
-- Create the GitHub repository and push `main` (history of `python/` from the
-  `python-port` branch of amisepa/BrainBeats, then the packaging). Then: set the project
-  URLs in `pyproject.toml` (now the MATLAB repository) and the install line in README.md
-  (`pip install "brainbeats @ git+https://github.com/<owner>/<repo>"` until it is on
-  PyPI); check the first CI run (`.github/workflows/tests.yml`: Linux, Windows, macOS,
-  Python 3.10 and 3.14, oldest NumPy/SciPy, wheel in a clean venv: never run yet).
+- On GitHub since 2026-12-07: amisepa/brainbeats-python (public), with the project URLs
+  and the install line from GitHub. CI (`.github/workflows/tests.yml`: Linux, Windows,
+  macOS, Python 3.10 and 3.14, oldest NumPy/SciPy, wheel in a clean venv): first run with this push.
 - PyPI (`brainbeats` was free on 2026-12-04): trusted publishing from a tagged release
   (GitHub environment `pypi`, `pypa/gh-action-pypi-publish`), TestPyPI first.
 - The HEP and EEG update to main was carried over from BrainBeats-py (`python-port`) on
@@ -17,6 +14,23 @@
   public candidates from the full set: eeg/sample_1chan (70 kB), eeg/units (0.3 MB),
   hep/units (34 kB), hep/tf_direct (1.1 MB); the run_hep cases are 14-63 MB each.
 - `import brainbeats` takes ~2 s (SciPy submodules imported by every module).
+
+## Real time (brainbeats.stream, 2026-12-07; for the goofi tablet app)
+- Check on real devices: a Polar H10 ECG (130 Hz, its own filtering) and its R-R
+  notifications, a BITalino at 1000 Hz, through LSL with its timestamps (jitter, chunk
+  timestamps back-extrapolated or dejittered). Validated so far on recordings resampled to
+  130 Hz and on simulated H10 notifications (tests/validate_stream.py).
+- Time per update on an ARM tablet: not measured (this laptop: validate_stream.py timing).
+- PPG: no streaming detector (get_RR's PPG path needs its whole-recording rules).
+- Ectopic beats: the 'ratio' rule only; clean_rr's default ('adaptive') scales its
+  thresholds over the 91 beats around each one. On MIT-BIH, most coherence differences from
+  the batch come from that (validate_stream.py: batch 'ratio' vs 'adaptive').
+- Polarity is the vote of the QRSs so far: with a biphasic QRS the vote can flip during
+  the recording, and the beats after it are located on the other wave. ds003838 sub-033
+  (batch vote 57% negative): the first quarter within 0.1 ms of the batch, then 65% of the
+  beats 25 ms off; with `polarity=-1` the median is 0.09 ms throughout. Give `polarity` when
+  the device's is known (fixed electrodes: Polar H10); a sticky vote (keep the polarity
+  once a clear majority is reached) is untested.
 
 ## Python port (from the python-port TODO, 2026-12-04)
 - The parity references (tests/matlab/export_*_reference.m, run on MATLAB main) are not in

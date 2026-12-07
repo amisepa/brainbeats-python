@@ -187,8 +187,47 @@ def clean_rr(rr_t, rr_intervals, peak_amp, rpeaks, *, interpolate_missing=True,
     return nn, nn_t, npk, idx_bad, idx_interp
 
 
+_LM_ELEMS = 1 << 21     # window values per block (16 MB of float64)
+
+
 def _local_median(nn, nn_t, win_size, med_rr):
-    """Median of the other intervals within +/- win_size/2 s, or med_rr."""
+    """Median of the other intervals within +/- win_size/2 s, or med_rr.
+
+    Every window at once (a block of rows at a time), as np.nanmedian of each
+    (the mean of the two middle values for an even count); the same output as
+    _local_median_loop, which handles unsorted times."""
+    nn = np.asarray(nn, float)
+    nn_t = np.asarray(nn_t, float)
+    n = nn.size
+    if n == 0 or not np.all(np.diff(nn_t) >= 0):
+        return _local_median_loop(nn, nn_t, win_size, med_rr)
+    half = win_size / 2
+    tol = 1e-9 * (1 + np.nanmax(np.abs(nn_t)))
+    lo = np.searchsorted(nn_t, nn_t - half - tol, 'left')
+    hi = np.searchsorted(nn_t, nn_t + half + tol, 'right')
+    width = int((hi - lo).max())
+    out = np.empty(n)
+    step = max(1, _LM_ELEMS // max(width, 1))
+    for r0 in range(0, n, step):
+        r = np.arange(r0, min(n, r0 + step))
+        idx = lo[r, None] + np.arange(width)[None, :]           # (rows, width)
+        cand = np.minimum(idx, n - 1)
+        # candidates, MATLAB's window test abs(t - t_i) <= w/2, not the beat itself
+        ok = ((idx < hi[r, None]) & (np.abs(nn_t[cand] - nn_t[r, None]) <= half)
+              & (cand != r[:, None]))
+        W = np.where(ok, nn[cand], np.nan)
+        W.sort(axis=1)                                           # NaN last
+        cnt = (~np.isnan(W)).sum(1)
+        rows = np.arange(r.size)
+        a = W[rows, np.maximum((cnt - 1) // 2, 0)]              # middle values (the same
+        b = W[rows, cnt // 2]                                    # one for an odd count)
+        med = np.where(cnt > 0, (a + b) / 2, np.nan)            # all-NaN window: NaN
+        out[r] = np.where(ok.any(1), med, med_rr)
+    return out
+
+
+def _local_median_loop(nn, nn_t, win_size, med_rr):
+    """_local_median one beat at a time (any order of the times)."""
     out = np.empty(nn.size)
     # candidates by binary search with a margin, then MATLAB's exact test
     tol = 1e-9 * (1 + np.nanmax(np.abs(nn_t))) if nn_t.size else 0.0

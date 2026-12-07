@@ -34,8 +34,9 @@ tables = ["pandas>=1.5"]
 test = ["pytest>=7"]
 
 [project.urls]
-Homepage = "https://github.com/amisepa/BrainBeats"
-Issues = "https://github.com/amisepa/BrainBeats/issues"
+Homepage = "https://github.com/amisepa/brainbeats-python"
+Issues = "https://github.com/amisepa/brainbeats-python/issues"
+"MATLAB plugin" = "https://github.com/amisepa/BrainBeats"
 
 [tool.setuptools.dynamic]
 version = { attr = "brainbeats.__version__" }

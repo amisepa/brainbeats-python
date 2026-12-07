@@ -34,15 +34,55 @@ def fir1(order, wn, ftype='low'):
                        scale=True)
 
 
+_FFT_MIN_TAPS = 200     # FIR filters this long or longer are applied by FFT
+
+
 def filtfilt(b, a, x):
     """MATLAB filtfilt: zero-phase filtering with 3 x (n - 1) samples of odd
     reflection at each end (n = max(len(a), len(b))) and steady-state initial
-    conditions. scipy's default pads 3 x n."""
+    conditions. scipy's default pads 3 x n.
+
+    A vector x through an FIR filter of 200 taps or more (a = 1: get_RR's
+    high-pass filters) is convolved by FFT (overlap-add) instead of scipy's
+    direct convolution, with the steady-state initial conditions in closed form
+    (the input before the first sample held at its value) instead of a dense
+    (n - 1)-square solve. On 300-s synthetic ECGs at 130-1000 Hz the output was
+    within 2e-15 of the signal's range of the direct filter's (with an offset of
+    1e4 times the range, 1e-11: float64's resolution of the offset signal), 4x
+    faster for the 1000-Hz ECG high-pass (1001 taps), 55x for the PPG's 0.5-Hz
+    one (4001 taps); shorter filters were not faster by FFT."""
     b = np.atleast_1d(np.asarray(b, float))
     a = np.atleast_1d(np.asarray(a, float))
+    x = np.asarray(x, float)
     nfilt = max(b.size, a.size)
-    return _sig.filtfilt(b, a, np.asarray(x, float), padtype='odd',
-                         padlen=max(1, 3 * (nfilt - 1)))
+    padlen = max(1, 3 * (nfilt - 1))
+    if a.size == 1 and b.size >= _FFT_MIN_TAPS and x.ndim == 1:
+        if x.size <= padlen:          # scipy's message
+            raise ValueError('The length of the input vector x must be greater than '
+                             f'padlen, which is {padlen}.')
+        return _fir_filtfilt(b / a[0], x, padlen)
+    return _sig.filtfilt(b, a, x, padtype='odd', padlen=padlen)
+
+
+def _fir_filtfilt(b, x, padlen):
+    """filtfilt of a vector x by the FIR filter b (a = 1), by FFT."""
+    # center on the mid-range, so the FFT's rounding scales with the signal's
+    # range, not its offset; a constant c comes out as c * sum(b)^2
+    c = 0.5 * (x.min() + x.max())
+    xc = x - c
+    ext = np.concatenate((2 * xc[0] - xc[padlen:0:-1], xc,
+                          2 * xc[-1] - xc[-2:-padlen - 2:-1]))      # odd reflection
+    y = _fir_steady(b, ext)
+    y = _fir_steady(b, y[::-1])[::-1]
+    g = b.sum()
+    return y[padlen:-padlen] + c * g * g
+
+
+def _fir_steady(b, x):
+    """lfilter(b, 1, x, zi=lfilter_zi(b, 1) * x[0]): the FIR filter's steady
+    state for x[0] is the input before the first sample held at x[0]."""
+    xx = np.concatenate((np.full(b.size - 1, x[0]), x))
+    return _sig.oaconvolve(xx, b, mode='valid')
 
 
 def hann(n):
@@ -181,10 +221,19 @@ def movmedian(x, k):
     """MATLAB movmedian(x, k) for odd k, shrinking windows at the ends (for
     short series: beats, not samples)."""
     x = np.asarray(x, float).ravel()
-    n, h = x.size, (int(k) - 1) // 2
-    if int(k) % 2 == 0:
+    k = int(k)
+    n, h = x.size, (k - 1) // 2
+    if k % 2 == 0:
         raise ValueError('movmedian: only odd windows are implemented')
-    return np.array([np.median(x[max(0, i - h):min(n, i + h + 1)]) for i in range(n)])
+    out = np.empty(n)
+    if n >= k:      # full windows at once, the shrinking ones at the ends one by one
+        out[h:n - h] = np.median(np.lib.stride_tricks.sliding_window_view(x, k), axis=1)
+        ends = [*range(h), *range(n - h, n)]
+    else:
+        ends = range(n)
+    for i in ends:
+        out[i] = np.median(x[max(0, i - h):min(n, i + h + 1)])
+    return out
 
 
 def pchip_fill(x):
