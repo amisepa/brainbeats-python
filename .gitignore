@@ -5,3 +5,6 @@ __pycache__/
 build/
 dist/
 .venv*/
+
+# figure script cache (docs/make_readme_figures.py)
+docs/figures/cache/

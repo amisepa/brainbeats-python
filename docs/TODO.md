@@ -38,11 +38,26 @@
   the repository, except the sample-recording subset in tests/data/parity: regenerate them
   whenever main's heart or HRV code changes (the exporters skip existing files: write to a
   new folder); BB_PARITY_REQUIRE=1 makes missing references an error.
-- HEP, open: run_hep's clean_eeg (eegprep: bad epochs, ICA, ICLabel, IC removal) is tested
-  to run only, not against MATLAB (different ICA). Not ported: the figures, the ICA-copy
-  options (ica_cont, ica_asr, ica_epochs, ica_srate), GEDAI, the 'ica_ecg' and
+- HEP, open: pop_run_hep with clean_eeg (step 0 of clean_eeg.m, then run_hep's bad epochs,
+  ICA, ICLabel, IC removal) compared with MATLAB on one file only (sub-047 ECG, 100
+  surrogates, 2026-12-08): 368 beats in both, ROI HEP r = 0.9993 (max 0.058 uV), all-channel
+  HEP r = 0.974, QRS map r = 0.987 (8 ms in both, GFP 1.98 vs 1.90 uV), significant ROI spans
+  within 4 ms; ICA removed 2 ICs (MATLAB 1). Compare on ds003838 files too. Not ported: the
+  ICA-copy options (ica_cont, ica_asr, ica_epochs, ica_srate), GEDAI, the 'ica_ecg' and
   'ica_caracas' heart removals. Without Picard (pip install eegprep[picard]) icamethod 1
   fails (runica works).
+- MATLAB stops when the EEG given to the HEP without clean_eeg is not high-passed; Python
+  does not check it (run_hep on unfiltered EEG: QRS-map GFP in the thousands of uV, no
+  effect).
+- EEG features: clean_eeg runs step 0 only; step 1 of clean_eeg.m (ASR, ICA, ICLabel) is
+  not ported. The README tutorial uses sub-047_rest.set for that reason (MATLAB's uses
+  dataset.set). REST (reference to infinity) not ported: average used, with a warning.
+- EEG fuzzy entropy is slow: ~20 min for 63 channels x 5 min at 90 Hz (README tutorial,
+  section 4).
+- Figures (brainbeats.plots, 2026-12-08): the README's, drawn by
+  docs/make_readme_figures.py. Not ported: the 3-D head of the asymmetry, the interactive
+  plots (plot_NN's review window), the PPG IC figure. Topographies use a thin-plate RBF,
+  not EEGLAB's v4 interpolation; parula is approximated.
 - remove_heart_regression and estimate_pat_eeg are still v1.6 ports (1-based beats inside;
   run_hep passes Rpeaks + 1); keep_heart's filter is eegprep's pop_eegfiltnew.
 - compute_fe, fractal_volatility and compute_psd (v1.6) are no longer exported or used

@@ -31,6 +31,8 @@ classifiers = [
 hep = ["eegprep>=0.5"]
 # feature tables (extract_features)
 tables = ["pandas>=1.5"]
+# figures (brainbeats.plots)
+plot = ["matplotlib>=3.7"]
 test = ["pytest>=7"]
 
 [project.urls]

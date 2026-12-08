@@ -1,38 +1,229 @@
-# brainbeats (Python) — alpha
+# BrainBeats for Python (alpha)
 
-Heartbeat detection, signal quality, RR cleaning and heart-rate variability, including
-heart rhythm coherence, from ECG and PPG: the Python port of
-[BrainBeats](https://github.com/amisepa/BrainBeats), the EEGLAB plugin for joint
-analysis of EEG and cardiovascular signals.
+<p align="center" width="100%">
+  <img width="30%" alt="BrainBeats logo"
+       src="https://raw.githubusercontent.com/amisepa/BrainBeats/main/brainbeats_logo2.png">
+</p>
+
+`brainbeats` is the Python port of [BrainBeats](https://github.com/amisepa/BrainBeats), the
+EEGLAB plugin to analyze EEG together with an ECG or PPG recorded at the same time, for
+brain-heart research. It provides:
+
+1. **Heartbeat-locked EEG**: heartbeat-evoked potentials (HEP), with their time-frequency
+   power (HRSP) and phase consistency (HRPC), on channels or independent components, tested
+   against surrogate heartbeats, with the heart's own electrical artifact measured.
+2. **Heart rate variability (HRV) and EEG features** in the time, frequency and nonlinear
+   domains, including heart rhythm coherence.
+3. **Real time**: heartbeats, NN intervals and heart rhythm coherence from an ECG or R-R
+   intervals streamed chunk by chunk (Python only).
 
 **Status, version 0.1 (alpha).** The heart and HRV side gives the same results as the
 MATLAB plugin on the parity references: BrainBeats' sample recording, 64 ECG and PPG
 recordings of ds003838 and 48 MIT-BIH records (beats, signal quality, NN intervals, HRV
-features, heart rhythm coherence). The EEG features (`get_eeg_features`) and the
-heartbeat-evoked potentials (`run_hep`: epochs, QRS map of the cardiac field artifact,
-HRSP, HRPC and the surrogate heartbeat control, with MATLAB's random draws) give the same
-results on BrainBeats' sample recording and a ds003838 recording. Not checked against
-MATLAB: `run_hep`'s EEG cleaning (`clean_eeg`: bad epochs, ICA, ICLabel; the ICA differs),
-and its regression removal of the heart field and EEG estimate of the pulse arrival time
-(ports of BrainBeats 1.6). New in the Python package: a real-time path for an ECG or R-R
-intervals (`brainbeats.stream`, see Real time), checked against the batch functions on the
-same recordings, not yet on devices.
+features, heart rhythm coherence). The EEG features and the HEP steps after the EEG cleaning
+(epochs, QRS map, HRSP, HRPC, surrogate heartbeats with MATLAB's random draws) give the same
+results on BrainBeats' sample recording and a ds003838 recording. The EEG cleaning is not the
+same as MATLAB's: see [Good to know](#good-to-know).
 
-## Install
+## Installation
 
-Python 3.10 or later; needs NumPy and SciPy. Not on PyPI yet; from GitHub:
+Python 3.10 or later; needs NumPy and SciPy. Not on PyPI yet; from GitHub, with the optional
+parts the tutorial uses:
 
 ```
-pip install "brainbeats @ git+https://github.com/amisepa/brainbeats-python"
+pip install "brainbeats[hep,plot] @ git+https://github.com/amisepa/brainbeats-python"
 ```
 
-or from a clone of this repository, `pip install .`
+- `hep`: eegprep (Python 3.12 or later), to load EEGLAB datasets and clean the EEG (filters,
+  bad channels, ICA, ICLabel).
+- `plot`: matplotlib, for the figures (`brainbeats.plots`).
+- `tables`: pandas, for the feature tables (`extract_features`).
 
-Optional parts: `pip install ".[tables]"` adds pandas for the feature tables
-(`extract_features`); `pip install ".[hep]"` adds eegprep, which `run_hep` needs for EEG
-cleaning, ICA and ICLabel at the IC level, `keep_heart` and saving (Python 3.12 or later).
+The heart and HRV functions need neither (`pip install "brainbeats @ git+..."`), and work on
+any array: see [Heart and HRV from an array](#heart-and-hrv-from-an-array).
 
-## Quick example
+## Quick tutorial
+
+The sample data are those of the MATLAB plugin, downloaded once by `fetch_sample` (into
+`~/brainbeats_data`, or the folder in the environment variable `BRAINBEATS_DATA`): 63-channel
+EEG with ECG and PPG at rest, eyes open, from
+[ds003838](https://nemar.org/dataexplorer/detail?dataset_id=ds003838), `sub-047_rest.set`
+(5 min, a clear heartbeat-evoked response), and `sub-022_ses-2_meditation.set`, the ECG and
+respiration of a meditator from [ds008836](https://openneuro.org/datasets/ds008836) (section
+5). The figures below come from these commands (made by `docs/make_readme_figures.py`).
+
+### 1. Load a dataset
+
+```python
+import eegprep
+from brainbeats import fetch_sample, pop_run_hep, pop_run_features, analyze_heart, plots
+
+EEG = eegprep.pop_loadset(fetch_sample('sub-047_rest.set'))   # an EEGLAB dataset (dict)
+```
+
+Any EEGLAB dataset works the same way: `eegprep.pop_loadset('my_file.set')`, or a dict with
+`data` (channels x samples), `srate`, `chanlocs` (with the EEGLAB locations) and `event`.
+
+### 2. Heartbeat-evoked potentials from the ECG
+
+```python
+HEP = pop_run_hep(eegprep.pop_select(EEG, nochannel=['PPG']), heart_signal='ecg',
+                  heart_channels=['ECG'], clean_eeg=True, hep_level='both', hep_surrogates=100)
+```
+
+About 20 minutes on a laptop, most of it for the ICA and the surrogate heartbeats.
+BrainBeats first finds the heartbeats: R-peaks of the ECG, with false, missed and ectopic
+beats corrected.
+
+```python
+plots.plot_heartbeats(HEP['brainbeats']['heart'], EEG['srate'])
+```
+
+<p align="center" width="100%">
+  <img width="70%" alt="ECG, R-peaks and RR/NN intervals" src="https://raw.githubusercontent.com/amisepa/brainbeats-python/main/docs/figures/heartbeats_ecg.png">
+</p>
+<p align="center"><em>The ECG with its R-peaks, and the inter-beat intervals before (RR) and after correction (NN).</em></p>
+
+It cleans the EEG (filters, average reference, bad channels, bad epochs, ICA), cuts it from
+-300 to 600 ms around each heartbeat, and averages: the HEP.
+
+```python
+plots.plot_hep(HEP)
+```
+
+<p align="center" width="100%">
+  <img width="60%" alt="HEP from ECG" src="https://raw.githubusercontent.com/amisepa/brainbeats-python/main/docs/figures/hep_ecg.png">
+</p>
+<p align="center"><em>HEP at every electrode, with scalp maps at the R-peak and at the largest later deflections (r<sub>CFA</sub>: how much each map resembles the heart artifact), and the single heartbeats of the frontocentral region.</em></p>
+
+The surrogate control asks whether the activity is locked to the heartbeats: the same
+analysis at random times of the cardiac cycle.
+
+```python
+plots.plot_hep_tf(HEP)
+```
+
+<p align="center" width="100%">
+  <img width="70%" alt="HEP, HRSP and HRPC of the ROI" src="https://raw.githubusercontent.com/amisepa/brainbeats-python/main/docs/figures/hep_tf.png">
+</p>
+<p align="center"><em>Frontocentral HEP against 1000 surrogate heartbeat trains (gray: 95% of them; red: different, family-wise p < .05), its time-frequency power (HRSP) and phase consistency (HRPC). Here the HEP differs at the QRS, around 180 ms, at 245 ms and at 400-430 ms. Between the dashed lines, the time-frequency values include the QRS.</em></p>
+
+The heart's electrical field reaches the scalp at every heartbeat, like the HEP. BrainBeats
+maps it and checks that it stayed the same during the recording.
+
+```python
+plots.plot_cfa(HEP)
+```
+
+<p align="center" width="100%">
+  <img width="60%" alt="QRS map and its stability" src="https://raw.githubusercontent.com/amisepa/brainbeats-python/main/docs/figures/hep_cfa.png">
+</p>
+<p align="center"><em>QRS map: the scalp map of the heart artifact, and its stability over the recording (here stable).</em></p>
+
+With `hep_level='both'`, the same is done for each independent component.
+
+```python
+figs = plots.plot_hep_ics(HEP)          # one figure per 24 components
+```
+
+<p align="center" width="100%">
+  <img width="90%" alt="HEP of the independent components, ECG" src="https://raw.githubusercontent.com/amisepa/brainbeats-python/main/docs/figures/hep_ics_ecg.png">
+</p>
+<p align="center"><em>Map, ICLabel class and HEP of each component against the surrogates. Some components labeled brain follow the QRS: heart artifact that ICLabel did not catch.</em></p>
+
+These are the results of the MATLAB plugin on the same file: 368 heartbeats kept in both;
+frontocentral HEP r = 0.999 (largest difference 0.06 µV); QRS map at 8 ms in both (GFP
+1.98 µV, MATLAB 1.90), r = 0.987 between the maps; the same significant latencies within
+4 ms. The EEG cleaning is not the same (see [Good to know](#good-to-know)): here the ICA
+removed 2 components, MATLAB's 1.
+
+### 3. The same from a PPG
+
+The pulse reaches the finger about 100 ms after the heartbeat (here 112 ms). BrainBeats
+shifts the PPG pulses back by this delay, measured from the ECG of the file.
+
+```python
+HEP_ppg = pop_run_hep(EEG, heart_signal='ppg', heart_channels=['PPG'], clean_eeg=True)
+```
+
+<p align="center" width="100%">
+  <img width="60%" alt="HEP from the ECG and the PPG" src="https://raw.githubusercontent.com/amisepa/brainbeats-python/main/docs/figures/hep_ecg_ppg.png">
+</p>
+<p align="center"><em>Frontocentral HEP from the ECG (black), from the PPG shifted back (blue), and from the PPG without the shift (orange, <code>ppg_transit='off'</code>), which comes one pulse arrival time too early.</em></p>
+
+### 4. HRV and EEG features
+
+```python
+EEG, F = pop_run_features(eegprep.pop_select(EEG, nochannel=['PPG']), heart_signal='ecg',
+                          heart_channels=['ECG'], clean_eeg=True)
+plots.plot_features_psd(F)
+plots.plot_eeg_features(F, EEG['brainbeats']['eeg_chanlocs'])
+```
+
+- HRV: SDNN, RMSSD, pNN50; VLF, LF, HF power and LF/HF; heart rhythm coherence (HeartMath's
+  coherence score and ratio); Poincaré, fuzzy entropy, fractal dimension, PRSA.
+- EEG: RMS, variance, skewness, kurtosis; band power, individual alpha frequency, alpha
+  asymmetry, band ratios, spectral edges; fuzzy entropy, fractal dimension.
+
+The EEG nonlinear features take most of the time (about 20 min for these 63 channels;
+`eeg_nonlinear=False` leaves them out).
+
+<p align="center" width="100%">
+  <img width="60%" alt="HRV and EEG power spectra" src="https://raw.githubusercontent.com/amisepa/brainbeats-python/main/docs/figures/features_psd.png">
+</p>
+<p align="center"><em>Power spectra of the heart rate variability and of the EEG, with the frequency bands and the individual alpha frequency (IAF).</em></p>
+
+<p align="center" width="100%">
+  <img width="80%" alt="EEG features" src="https://raw.githubusercontent.com/amisepa/brainbeats-python/main/docs/figures/features_eeg.png">
+</p>
+<p align="center"><em>EEG features on the scalp: band power, individual alpha frequency, fuzzy entropy, fractal dimension and alpha asymmetry (one value per electrode pair, shown on the left hemisphere).</em></p>
+
+### 5. Heart rhythm coherence
+
+Heart rhythm coherence is high when the heart rhythm is one slow, regular wave, as with slow
+breathing. `sub-022_ses-2_meditation.set` holds 5 min of rest, then 5 min of meditation with
+slow, deep breathing, from an experienced meditator.
+
+```python
+M = eegprep.pop_loadset(fetch_sample('sub-022_ses-2_meditation.set'))
+ecg = M['data'][[c['labels'] for c in M['chanlocs']].index('ECG')]
+lat = {e['type']: e['latency'] for e in M['event']}          # EEGLAB samples, from 1
+for block in ('baseline', 'pre-meditation'):
+    seg = ecg[int(round(lat[block + '-begin'])) - 1:int(round(lat[block + '-end']))]
+    res = analyze_heart(seg, M['srate'])
+    c = res.hrv['frequency']['coherence']
+    print(f"{block}: coherence score {c['score']:.2f}, at {c['freq']:.3f} Hz")
+```
+
+```
+baseline: coherence score 1.82, at 0.148 Hz
+pre-meditation: coherence score 5.65, at 0.092 Hz
+```
+
+The same scores as the MATLAB plugin. `plots.plot_coherence(res)` draws the NN intervals and
+the score of each window.
+
+<p align="center" width="100%">
+  <img width="80%" alt="Heart rhythm coherence at rest and with slow breathing" src="https://raw.githubusercontent.com/amisepa/brainbeats-python/main/docs/figures/coherence.png">
+</p>
+<p align="center"><em>At rest, the heart rate follows fast, irregular breathing (coherence score 1.82). With one breath every 11 s, it becomes a regular wave at the breathing frequency (5.65, at 0.092 Hz). Bottom: the score of each 64-s window, every 5 s.</em></p>
+
+### Outputs
+
+- `pop_run_hep` returns the HEP dataset (epochs); everything else is in
+  `HEP['brainbeats']`: heartbeats (`heart`), cleaning (`preprocessings`), HEP, HRSP and
+  HRPC of the ROI (`roi`) and of each channel (`hrsp`), surrogate statistics (`surrogate`),
+  QRS map (`cfa`), independent components (`ics`), and values of each heartbeat before its
+  QRS for group-level models (`prestim`). With `save=True`, the results are saved next to
+  the input file, as in MATLAB.
+- `pop_run_features` returns the dataset and the features, also in
+  `EEG['brainbeats']['features']` (`HRV`, `EEG`); `extract_features` makes tables of them.
+- Sample indices are 0-based (MATLAB's minus 1); times in s, epoch latencies in ms.
+
+## Heart and HRV from an array
+
+`analyze_heart` takes an ECG or PPG as a NumPy array, in any unit, without eegprep. Five
+minutes of synthetic ECG:
 
 ```python
 import numpy as np
@@ -140,6 +331,44 @@ the samples are chunked. Against the batch functions (`tests/validate_stream.py`
   that sample.
 - Time per push on a laptop CPU (x86, one core): median 0.34 ms for 100 samples at 1000 Hz,
   0.78 ms for 73 samples at 130 Hz; 0.18 ms per coherence window. Not measured on ARM.
+
+## Good to know
+
+**HEP, HRSP and HRPC** (`pop_run_hep`, sections 2 and 3)
+- The heart artifact is not removed by default (`heart_removal='none'`), as in MATLAB. On
+  our test data, every removal method either found nothing to remove or also removed
+  heartbeat-locked brain activity. Check the QRS map (`HEP['brainbeats']['cfa']`) and
+  compare the ECG between conditions. `heart_removal='ica'` or `'ecg_regression'` remove it.
+- The surrogate control (`hep_surrogates`, `HEP['brainbeats']['surrogate']`) tests whether
+  the HEP is locked to the heartbeats. It does not test a brain origin (the heart artifact
+  is heartbeat-locked too) or a difference between conditions.
+- Without `clean_eeg=True`, and with the lower-level `run_hep`, the EEG must already be
+  high-pass filtered (MATLAB's cleaning band-passes it at 0.5-30 Hz). MATLAB stops on
+  unfiltered EEG; the Python port does not check it yet.
+
+**EEG cleaning: not the same as MATLAB's**
+- Bad channels come from eegprep's `clean_channels` with MATLAB's settings, but its RANSAC
+  draws differ from EEGLAB's: a borderline channel can be kept in one and removed in the
+  other.
+- HEP: the ICA runs on the epochs (on a 1-Hz high-passed copy), not on an ASR-cleaned
+  continuous copy as in MATLAB. The results above match MATLAB's; on other files the
+  components removed can differ.
+- EEG features: `clean_eeg=True` runs only the filters, average reference, bad channels and
+  notch. ASR and ICA are not ported: clean a noisy recording before (with eegprep). The
+  tutorial uses `sub-047_rest.set`, a clean recording, where MATLAB's tutorial uses
+  `dataset.set`.
+- Not ported: the reference to infinity (REST; the average reference is used, with a
+  warning), GEDAI, and the EEGLAB menus.
+
+**HRV features** (`pop_run_features`, `analyze_heart`, sections 4 and 5)
+- Occasional ectopic beats are corrected. Frequent ones (e.g. bigeminy) or atrial
+  fibrillation give a warning: all HRV values are then unreliable.
+- Heart rhythm coherence (`hrv['frequency']['coherence']`) follows HeartMath's published
+  method with a wider peak (0.0625 Hz instead of 0.030 Hz, to hold the whole peak of the
+  spectrum computed here), and their devices' spectral settings are not published: compare
+  the scores within BrainBeats, not with emWave or Inner Balance scores.
+- Fuzzy entropy is that of BrainBeats v1.7 (from ASCENT): do not pool it with values from
+  MATLAB versions before 1.7.
 
 ## Tests
 

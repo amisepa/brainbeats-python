@@ -133,7 +133,7 @@ README = Path(__file__).resolve().parents[1] / 'README.md'
 def test_readme_example():
     """The quick example runs and prints the numbers shown under it (to 1%)."""
     text = README.read_text(encoding='utf-8')
-    m = re.search(r'## Quick example\s+```python\n(.*?)```\s+```\n(.*?)```', text, re.S)
+    m = re.search(r'## Heart and HRV from an array.*?```python\n(.*?)```\s+```\n(.*?)```', text, re.S)
     assert m, 'quick example not found in README.md'
     code, shown = m.groups()
     out = io.StringIO()

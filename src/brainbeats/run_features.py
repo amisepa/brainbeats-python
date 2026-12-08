@@ -89,13 +89,19 @@ def run_features(ECG=None, EEG=None, NN=None, NN_times=None, params=None):
 
 def pop_run_features(EEG, *args, **kwargs):
     """eegprep-style entry: compute features on EEG.data / ECG channel and
-    store them in EEG.brainbeats.features."""
+    store them in EEG['brainbeats']['features'] (the channel locations of the
+    EEG features in EEG['brainbeats']['eeg_chanlocs']). With clean_eeg=True
+    (default False here), the EEG is first filtered, re-referenced and its bad
+    channels removed (clean_eeg_continuous: clean_eeg.m step 0, without its
+    ASR and ICA)."""
     opts = kwargs.get('options') or kwargs
     data = EEG['data']
     fs = float(EEG['srate'])
     params = {**opts, 'fs': fs} if isinstance(opts, dict) else {'fs': fs}
     ECG = None
     chanlocs = EEG.get('chanlocs')
+    if chanlocs is not None:            # eegprep's pop_loadset gives an object array
+        chanlocs = list(np.asarray(chanlocs, dtype=object).ravel())
     params.setdefault('chanlocs', chanlocs)
     # heart channel(s): 'heart_channels' if given, else the first ECG/EKG
     # (or PPG with 'heart_signal' 'ppg') channel
@@ -112,6 +118,20 @@ def pop_run_features(EEG, *args, **kwargs):
         keep = [i for i, lab in enumerate(labels) if lab not in want]
         data = data[keep]                 # the EEG features without the heart channels
         params['chanlocs'] = [chanlocs[i] for i in keep]
+    if params.get('clean_eeg') and params.get('eeg', True) is not False:
+        # clean_eeg.m step 0: filters, average reference, bad channels (not its
+        # step 1 for the features, ASR and ICA)
+        from .clean_eeg import clean_eeg_continuous
+        import warnings
+        warnings.warn("clean_eeg for the EEG features: filters, average reference and bad channels "
+                      "only; MATLAB's ASR and ICA of this step are not ported (clean the artifacts "
+                      "before, e.g. with eegprep's clean_artifacts).")
+        E = {k: v for k, v in EEG.items() if not str(k).startswith('ica')}
+        E.update(data=np.asarray(data), chanlocs=params['chanlocs'], nbchan=np.shape(data)[0])
+        E, removed = clean_eeg_continuous(E, {**params, 'analysis': 'features'})
+        data = np.asarray(E['data'], float)
+        params['chanlocs'] = list(np.asarray(E['chanlocs'], dtype=object).ravel())
+        params['removed_eeg_channels'] = removed
     params.setdefault('hrv_time', True)
     params.setdefault('hrv_frequency', True)
     params.setdefault('hrv_nonlinear', True)
@@ -120,6 +140,10 @@ def pop_run_features(EEG, *args, **kwargs):
     params.setdefault('eeg_nonlinear', True)
     params['eeg'] = params.get('eeg', True) and True
     Features, params = run_features(ECG=ECG, EEG=data, params=params)
-    EEG.setdefault('brainbeats', {})['features'] = Features
+    bb = EEG.setdefault('brainbeats', {})
+    bb['features'] = Features
+    bb['eeg_chanlocs'] = params.get('chanlocs')      # channels of the EEG features
+    if 'removed_eeg_channels' in params:
+        bb.setdefault('preprocessings', {})['removed_eeg_channels'] = params['removed_eeg_channels']
     print('run_features OK: %d domain(s) computed.' % len(Features))
     return EEG, Features

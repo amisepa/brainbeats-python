@@ -252,7 +252,7 @@ def test_readme_example():
     """The real-time example runs after the quick example and prints what it shows."""
     import re
     text = README.read_text(encoding='utf-8')
-    quick = re.search(r'## Quick example\s+```python\n(.*?)```', text, re.S)
+    quick = re.search(r'## Heart and HRV from an array.*?```python\n(.*?)```', text, re.S)
     m = re.search(r'## Real time.*?```python\n(.*?)```\s+```\n(.*?)```', text, re.S)
     assert quick and m, 'examples not found in README.md'
     code, shown = m.groups()

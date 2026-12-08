@@ -72,7 +72,7 @@ from .mlmath import colon, median, round_int
 from .mlspec import linspace
 from .params import default_params
 
-__all__ = ['run_hep', 'ppg_transit_shift', 'hep_all_ics', 'epoch_points', 'crop_points']
+__all__ = ['run_hep', 'pop_run_hep', 'ppg_transit_shift', 'hep_all_ics', 'epoch_points', 'crop_points']
 
 _ROI = ['F1', 'F2', 'F3', 'F4', 'Fz', 'FC1', 'FC2', 'FC3', 'FC4', 'FCz', 'C1', 'C2', 'C3', 'C4', 'Cz']
 
@@ -596,6 +596,74 @@ def ppg_transit_shift(params, CARDIO, X, fs, Rpeaks):
     return Rpeaks, info
 
 
+def pop_run_hep(EEG, **options):
+    """brainbeats_process(EEG, 'analysis','hep', ...) for an EEGLAB dataset
+    (dict, as eegprep's pop_loadset gives) holding the EEG and the heart
+    channel(s): the heart channels (options['heart_channels'], default the
+    first ECG/EKG channel, or PPG with heart_signal='ppg') go through
+    process_heart (beats, signal quality, RR cleaning); every channel whose
+    label contains ECG, EKG or PPG is taken out of the EEG and kept for the
+    pulse arrival time of a PPG ('ppg_transit' 'auto'); with clean_eeg (the
+    default), the EEG is filtered, re-referenced to the average and its bad
+    channels removed (clean_eeg_continuous, clean_eeg.m step 0); then run_hep,
+    with the detected beats. Options: those of run_hep and process_heart
+    (MATLAB names). Returns the HEP dataset; HEP['brainbeats']['heart'] holds
+    the output of process_heart."""
+    from .process_heart import process_heart
+    params = dict(options)
+    params.setdefault('heart_signal', 'ecg')
+    params['analysis'] = 'hep'
+    kind = str(params['heart_signal']).lower()
+    labels = _labels(EEG)
+    want = [str(w) for w in _as_list(params.get('heart_channels'))]
+    if not want:
+        names = ('PPG',) if kind == 'ppg' else ('ECG', 'EKG')
+        want = [lab for lab in labels if lab.upper() in names][:1]
+    missing = [w for w in want if w not in labels]
+    if not want or missing:
+        raise ValueError(f"Heart channel(s) not found: {' '.join(missing) or kind.upper()} "
+                         "('heart_channels').")
+    params['heart_channels'] = want
+    cardio = [lab for lab in labels if lab in want
+              or any(k in lab.upper() for k in ('ECG', 'EKG', 'PPG'))]
+    CARDIO, E = _split_channels(EEG, cardio)
+    fs = float(EEG['srate'])
+    hrows = [_labels(CARDIO).index(w) for w in want]
+    heart = process_heart(np.asarray(CARDIO['data'], float)[hrows], want, fs, params)
+    params['detected_beats'] = heart['detected_beats']
+    params.setdefault('clean_eeg', True)
+    removed = None
+    if params['clean_eeg']:
+        from .clean_eeg import clean_eeg_continuous
+        E, removed = clean_eeg_continuous(E, params)
+    HEP = run_hep(E, CARDIO, params, heart['hep_beats'])
+    HEP['brainbeats']['heart'] = heart
+    if removed is not None:
+        HEP['brainbeats'].setdefault('preprocessings', {})['removed_eeg_channels'] = removed
+    return HEP
+
+
+def _split_channels(EEG, names):
+    """(dataset of the channels `names`, dataset of the others), with eegprep's
+    pop_select when installed (it keeps an ICA of the remaining channels)."""
+    try:
+        import eegprep
+    except ImportError:
+        eegprep = None
+    if eegprep is not None:
+        return eegprep.pop_select(EEG, channel=list(names)), eegprep.pop_select(EEG, nochannel=list(names))
+    labels = _labels(EEG)
+    out = []
+    for keep in ([i for i, lab in enumerate(labels) if lab in names],
+                 [i for i, lab in enumerate(labels) if lab not in names]):
+        D = {k: v for k, v in EEG.items() if not k.startswith('ica')}
+        D['data'] = np.asarray(EEG['data'])[keep]
+        D['chanlocs'] = [_as_list(EEG['chanlocs'])[i] for i in keep]
+        D['nbchan'] = len(keep)
+        out.append(D)
+    return out[0], out[1]
+
+
 # ----------------------------------------------------------------- helpers
 def _as_list(v):
     if v is None:
@@ -759,7 +827,7 @@ def _clean_eeg_epochs(HEPwide, params, fs):
     out = eegprep.pop_iclabel(dict(HEPwide), 'default')
     HEPwide = out[0] if isinstance(out, tuple) else out
     conf = params.get('conf_thresh', 0.75)
-    if str(params.get('heart_removal', 'ica')).lower() != 'ica':
+    if str(params.get('heart_removal', 'none')).lower() != 'ica':
         conf = np.nan          # heart components kept: the cardiac field is handled otherwise
     thr = np.array([[np.nan, np.nan], [0.99, 1.], [0.9, 1.], [conf, 1.],
                     [0.99, 1.], [0.99, 1.], [np.nan, np.nan]])

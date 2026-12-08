@@ -33,6 +33,12 @@ Heartbeat-evoked potentials (tests/test_hep_parity.py; 0-based samples and heart
     run_hep            HEP epochs, QRS map, prestim values, HRSP, HRPC, surrogates
     compute_hep_tf     HRSP, HRPC and the surrogate heartbeat control (MATLAB's random draws)
     cfa_map            QRS map of the cardiac field artifact and its stability
+    pop_run_hep        brainbeats_process 'hep' on an EEGLAB dataset (heart channels
+                       in it): process_heart, then run_hep
+
+Figures (brainbeats.plots, matplotlib: pip install brainbeats[plot]): the MATLAB
+plugin's heartbeat, HEP, QRS-map, IC, spectrum, scalp-map and coherence figures.
+Sample data: fetch_sample (BrainBeats' sample recordings, for the tutorial).
 
 run_hep needs eegprep (pip install brainbeats[hep], Python >= 3.12) for the EEG
 cleaning (clean_eeg), ICA and ICLabel at the IC level, keep_heart and saving.
@@ -53,7 +59,9 @@ from .estimate_pat_eeg import estimate_pat_eeg  # noqa: E401
 from .remove_heart_regression import remove_heart_regression  # noqa: E401
 from .cfa import cfa_map, cfa_amplitude, cfa_report  # noqa: E401
 from .compute_hep_tf import compute_hep_tf  # noqa: E401
-from .run_hep import run_hep  # noqa: E401
+from .run_hep import run_hep, pop_run_hep  # noqa: E401
+from .datasets import fetch_sample  # noqa: E401
+from .clean_eeg import clean_eeg_continuous  # noqa: E401
 from .mlrand import RandStream  # noqa: E401
 from .resample_NN import resample_NN  # noqa: E401
 from .bb_compute_psd import bb_compute_psd  # noqa: E401
