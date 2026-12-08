@@ -7,8 +7,8 @@
   `actions/upload-artifact@v4` runs on Node.js 20, deprecated: GitHub forces Node 24 on it.
 - PyPI (`brainbeats` was free on 2026-12-04): trusted publishing from a tagged release
   (GitHub environment `pypi`, `pypa/gh-action-pypi-publish`), TestPyPI first.
-- The HEP and EEG update to main was carried over from BrainBeats-py (`python-port`) on
-  2026-12-04: nothing there is newer than here. Retire `python/` on that branch.
+- The `python-port` branch of amisepa/BrainBeats, where the port began, was deleted on
+  2026-12-07 (tip 642c7b6): its `python/` was carried over here on 2026-12-04.
 - `tests/data/*.npz` (6 MB: reference_hep_tf, regen_ica, regen_reference, v1.6) are used
   by no test: the HEP tests compare with the v1.7 references (tests/test_hep_parity.py).
 - CI runs no EEG-feature or HEP parity: the bundled subset is heart and HRV only. Small
