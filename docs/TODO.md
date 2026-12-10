@@ -15,6 +15,11 @@
   public candidates from the full set: eeg/sample_1chan (70 kB), eeg/units (0.3 MB),
   hep/units (34 kB), hep/tf_direct (1.1 MB); the run_hep cases are 14-63 MB each.
 - `import brainbeats` takes ~2 s (SciPy submodules imported by every module).
+- CI does not install `hep` (eegprep, PyTorch): the HEP and EEG cleaning run on Windows
+  (this laptop) and once by hand on an M1 Mac (2026-12-09, Python 3.14: the README
+  tutorial equal to Windows within 1e-7). pyedflib, an eegprep dependency, has wheels up
+  to Python 3.12 only: on 3.13+ it compiles (on that Mac only with SDKROOT set to an SDK
+  that its Xcode's linker reads).
 
 ## Real time (brainbeats.stream, 2026-12-07; for the goofi tablet app)
 - Check on real devices: a Polar H10 ECG (130 Hz, its own filtering) and its R-R

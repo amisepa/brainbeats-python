@@ -27,8 +27,9 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-# heartbeat-evoked potentials (experimental): eegprep needs Python >= 3.12
-hep = ["eegprep>=0.5"]
+# heartbeat-evoked potentials (experimental): eegprep needs Python >= 3.12, and PyTorch
+# for ICLabel; its pyedflib has wheels up to Python 3.12 only (later: built from source)
+hep = ["eegprep[torch]>=0.5"]
 # feature tables (extract_features)
 tables = ["pandas>=1.5"]
 # figures (brainbeats.plots)

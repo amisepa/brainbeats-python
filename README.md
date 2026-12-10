@@ -34,8 +34,10 @@ parts the tutorial uses:
 pip install "brainbeats[hep,plot] @ git+https://github.com/amisepa/brainbeats-python"
 ```
 
-- `hep`: eegprep (Python 3.12 or later), to load EEGLAB datasets and clean the EEG (filters,
-  bad channels, ICA, ICLabel).
+- `hep`: eegprep and PyTorch, to load EEGLAB datasets and clean the EEG (filters, bad
+  channels, ICA, ICLabel). Use Python 3.12: eegprep needs 3.12 or later, and its pyedflib
+  has ready-made packages up to 3.12 only, so later versions compile it (a C compiler is
+  needed; on macOS, the Xcode command-line tools).
 - `plot`: matplotlib, for the figures (`brainbeats.plots`).
 - `tables`: pandas, for the feature tables (`extract_features`).
 
