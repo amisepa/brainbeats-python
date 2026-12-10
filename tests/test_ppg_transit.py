@@ -1,8 +1,9 @@
 """run_hep's PPG pulse arrival time ('ppg_transit', ppg_transit_shift) follows
-brainbeats_process.m: a number shifts by that delay, 'off' warns and does not
-shift, 'auto' measures it on an ECG channel (resampled to the EEG rate) and
-stops without one instead of guessing, 'eeg' stops when the cardiac field
-artifact is not clear."""
+brainbeats_process.m: no shift unless chosen ('off' by default, with a
+warning); a number shifts by that delay, 'auto' measures it on an ECG channel
+(resampled to the EEG rate) and stops without one, 'default' uses default_pat
+(113 ms to the onsets, 407 ms to the systolic peaks), 'eeg' stops when the
+cardiac field artifact is not clear."""
 
 import numpy as np
 import pytest
@@ -51,7 +52,7 @@ def test_number():
 
 def test_off_warns_and_keeps_the_pulses():
     pk = _ppg_beats(_beats(60))
-    with pytest.warns(UserWarning, match="'ppg_transit' is off"):
+    with pytest.warns(UserWarning, match="'ppg_transit' is 'off'"):
         out, info = ppg_transit_shift({'ppg_transit': 'off'}, None, None, FS, pk)
     np.testing.assert_array_equal(out, pk)
     assert info == {}
@@ -63,7 +64,7 @@ def test_auto_from_ecg(ecg_fs, capsys):
     pk = _ppg_beats(beats)
     card = _cardio(['PPG', 'ECG'], np.vstack([np.zeros(int(120 * ecg_fs)), _ecg(beats, ecg_fs, 120)]),
                    ecg_fs)
-    out, info = ppg_transit_shift({}, card, None, FS, pk)     # default 'auto'
+    out, info = ppg_transit_shift({'ppg_transit': 'auto'}, card, None, FS, pk)
     assert abs(info['median'] - 1000 * PAT) < 8
     assert info['method'] == 'estimated from ECG channel ECG'
     shift = pk.size and (pk[-1] - out[-1])
@@ -88,5 +89,29 @@ def test_named_channel_missing():
 def test_eeg_without_clear_artifact_stops():
     pk = _ppg_beats(_beats(60))
     X = np.random.default_rng(4).standard_normal((8, int(60 * FS)))
-    with pytest.raises(ValueError, match='not clear enough'):
+    with pytest.raises(ValueError, match="not clear enough.*'default' for 113 ms"):
         ppg_transit_shift({'ppg_transit': 'eeg'}, None, X, FS, pk)
+
+
+def test_no_shift_unless_chosen():
+    """Without 'ppg_transit' (or None, ''), no shift even with an ECG channel."""
+    beats = _beats(60)
+    pk = _ppg_beats(beats)
+    card = _cardio(['PPG', 'ECG'], np.vstack([np.zeros(int(60 * FS)), _ecg(beats, FS, 60)]), FS)
+    for params in ({}, {'ppg_transit': None}, {'ppg_transit': ''}):
+        with pytest.warns(UserWarning, match="'ppg_transit' is 'off' \\(the default\\)"):
+            out, info = ppg_transit_shift(params, card, None, FS, pk)
+        np.testing.assert_array_equal(out, pk)
+        assert info == {}
+
+
+@pytest.mark.parametrize('mode, pat', [('valleys', 113.0), ('peaks', 407.0)])
+def test_default(mode, pat):
+    pk = _ppg_beats(_beats(60))
+    with pytest.warns(UserWarning, match=f'default pulse arrival time of {pat:.0f} ms'):
+        out, info = ppg_transit_shift({'ppg_transit': 'default', 'ppg_detect_mode': mode},
+                                      None, None, FS, pk)
+    shift = round(pat / 1000 * FS)
+    np.testing.assert_array_equal(out, (pk - shift)[pk - shift >= 0])
+    assert info['method'] == 'default' and info['median'] == pat and info['shift'] == shift
+    assert 'ds003838' in info['source'] and 'note' not in info

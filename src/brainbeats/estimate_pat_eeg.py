@@ -1,16 +1,18 @@
 """estimate_pat_eeg - Pulse arrival time (PAT) of a PPG estimated from the
 cardiac field artifact (CFA) of the EEG, when no ECG was recorded.
 
-Python port of BrainBeats functions/estimate_pat_eeg.m (v1.6). The QRS field
-reaches the scalp with no delay while the PPG pulse arrives ~200-450 ms
-later: the GFP peak of the median EEG average around the PPG beats between
--650 and -100 ms gives the PAT. Kept only if peak/median GFP >= 2, else NaN.
+Python port of BrainBeats functions/estimate_pat_eeg.m (main, v1.7). The QRS
+field reaches the scalp with no delay while the PPG pulse arrives later (at
+the finger, onsets ~110 ms and systolic peaks ~410 ms after the R-peak:
+medians of 113 and 407 ms on 64 ds003838 recordings, tests/validate_pat.py):
+the GFP peak of the median EEG average around the PPG beats between -650 and
+-50 ms gives the PAT. Kept only if peak/median GFP >= 2, else NaN (no
+warning: the caller says what to do). ppgbeats are 1-based (v1.6 convention).
 
 Copyright (C) Cedric Cannard, 2026 (MATLAB); Python port 2026-10.
 """
 from __future__ import annotations
 
-import warnings
 
 import numpy as np
 from scipy.signal import butter, filtfilt
@@ -18,7 +20,7 @@ from scipy.signal import butter, filtfilt
 __all__ = ["estimate_pat_eeg"]
 
 
-def estimate_pat_eeg(X, fs, ppgbeats, search_win=(-650.0, -100.0), min_ratio=2.0):
+def estimate_pat_eeg(X, fs, ppgbeats, search_win=(-650.0, -50.0), min_ratio=2.0):
     X = np.asarray(X, float) - np.asarray(X, float).mean(axis=0, keepdims=True)
     b, a = butter(2, np.asarray([5.0, 30.0]) / (fs / 2.0), btype="band")
     X = filtfilt(b, a, X, axis=1)
@@ -41,7 +43,4 @@ def estimate_pat_eeg(X, fs, ppgbeats, search_win=(-650.0, -100.0), min_ratio=2.0
     info["ratio"] = float(gfp[w][i_max] / np.median(gfp))
     if info["ratio"] >= min_ratio:
         info["pat"] = float(-t[w][i_max])
-    else:
-        warnings.warn("estimate_pat_eeg: cardiac field artifact peak not clear "
-                      f"(ratio {info['ratio']:.1f} < {min_ratio:g}).")
     return info["pat"], info

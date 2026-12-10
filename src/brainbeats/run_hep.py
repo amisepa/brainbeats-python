@@ -509,48 +509,67 @@ def hep_all_ics(HEPwide, Xc, hep_beats, epoch_win, fs, opts, removed=()):
 
 # ---------------------------------------------------------------- PPG shift
 def ppg_transit_shift(params, CARDIO, X, fs, Rpeaks):
-    """Shift PPG beats back to the heartbeats by the pulse arrival time, as
-    brainbeats_process.m (main): 'ppg_transit'
-      a number - that delay (ms);
-      'off'    - no shift (warning: the HEP is then locked to the pulses);
-      'auto'   - (default) estimated from the first ECG/EKG channel of CARDIO;
-                 without one it stops, as MATLAB does, rather than guess;
-      a label  - estimated from that channel of CARDIO (stops if missing);
-      'eeg'    - estimated from the cardiac field artifact of the EEG X (stops
-                 when the artifact is not clear enough).
+    """Shift PPG beats back to the heartbeats by the pulse arrival time, only
+    when chosen, as brainbeats_process.m (main): 'ppg_transit'
+      'off'     - (default) no shift: the HEP is locked to the pulses (warning);
+      'auto'    - estimated from the first ECG/EKG channel of CARDIO (stops
+                  without one);
+      a label   - estimated from that channel of CARDIO (stops if missing);
+      a number  - that delay (ms);
+      'default' - default_pat: 113 ms to the pulse onsets, 407 ms to the
+                  systolic peaks (params['ppg_detect_mode']), the medians of
+                  64 ds003838 recordings at the finger (warning);
+      'eeg'     - estimated from the cardiac field artifact of the EEG X (stops
+                  when the artifact is not clear enough).
     The ECG is resampled to fs when CARDIO['srate'] differs. Rpeaks: 0-based
     PPG beat samples. Returns (Rpeaks shifted, info); info is empty with
     'off', and holds the shift in samples ('shift') when applied. A NaN
     estimate from the ECG (no beat paired) leaves the beats unshifted, as
     MATLAB."""
     import numbers
+    from .default_pat import default_pat
     val = params.get('ppg_transit')
     if val is None or (isinstance(val, str) and not val):
-        val = 'auto'
+        val = 'off'
     Rpeaks = np.asarray(Rpeaks, float)
+    pat_def, default = default_pat(params.get('ppg_detect_mode', 'valleys'))
+    choices = ("set 'ppg_transit' to the delay in ms (e.g. measured with an ECG on the same "
+               f"device and sensor site), or to 'default' for {pat_def:.0f} ms "
+               f"({default['source']}).")
     if isinstance(val, numbers.Real) and not isinstance(val, bool):
         pat, info = float(val), {'median': float(val), 'method': 'user'}
     else:
         mode = str(val).lower()
         if mode == 'off':
             warnings.warn('HEP time-locked to the PPG pulses, which follow the heartbeats by '
-                          '~100 ms (onsets) to ~400 ms (systolic peaks) (pulse arrival time): '
-                          "'ppg_transit' is off.")
+                          '~110 ms (onsets) to ~410 ms (systolic peaks) at the finger (pulse '
+                          "arrival time): 'ppg_transit' is 'off' (the default). To time-lock it "
+                          "to the heartbeats, set 'ppg_transit' to 'auto' (measured from an ECG "
+                          f"channel), a delay in ms, 'default' ({pat_def:.0f} ms here) or 'eeg'.")
             return Rpeaks, {}
+        if mode == 'default':
+            pat = pat_def
+            info = {k: v for k, v in default.items() if k != 'note'}
+            warnings.warn('Default pulse arrival time: ' + default['note'])
+            mode = None
         ecg = None
-        if mode != 'eeg':
+        if mode not in (None, 'eeg'):
             labels = _labels(CARDIO)
             if mode == 'auto':
                 idx = [i for i, lab in enumerate(labels)
                        if 'ecg' in lab.lower() or 'ekg' in lab.lower()]
+                if not idx:
+                    raise ValueError(
+                        "No ECG channel to measure the PPG pulse arrival time ('ppg_transit' "
+                        f"'auto'): {choices} 'eeg' estimates it from the cardiac field artifact "
+                        "of the EEG (check it), and 'off' time-locks the HEP to the pulses.")
             else:
                 idx = [i for i, lab in enumerate(labels) if lab.lower() == mode]
                 if not idx:
                     raise ValueError(f"ECG channel '{val}' ('ppg_transit') not found.")
-            if idx:
-                ecg = np.asarray(CARDIO['data'], float)[idx[0]]
-                label = labels[idx[0]]
-                ecg_fs = float(CARDIO.get('srate', fs) or fs)
+            ecg = np.asarray(CARDIO['data'], float)[idx[0]]
+            label = labels[idx[0]]
+            ecg_fs = float(CARDIO.get('srate', fs) or fs)
         if ecg is not None:
             if ecg_fs != fs:
                 from fractions import Fraction
@@ -565,24 +584,15 @@ def ppg_transit_shift(params, CARDIO, X, fs, Rpeaks):
             r_ecg = get_rr(ecg, np.arange(ecg.size) / fs * 1000.0, ecg_params)[2]
             pat, _, info = estimate_pat(r_ecg, Rpeaks, fs)
             info['method'] = f'estimated from ECG channel {label}'
-        else:
+        elif mode == 'eeg':
             from .estimate_pat_eeg import estimate_pat_eeg
             pat, info = estimate_pat_eeg(X, fs, Rpeaks + 1)            # 1-based inside (v1.6 port)
             info['method'] = 'estimated from the EEG cardiac field artifact'
-            if mode != 'eeg':
-                sugg = ('no clear cardiac field peak' if np.isnan(pat) else
-                        f"{pat:.0f} ms, peak/median GFP {info.get('ratio', np.nan):.1f}")
-                raise ValueError(
-                    'No ECG channel to measure the PPG pulse arrival time, which is needed to '
-                    "time-lock the HEP to the heartbeats. Set 'ppg_transit' to the delay in ms "
-                    '(e.g. measured with an ECG on the same device and sensor site), to '
-                    "'eeg' to use the estimate from the cardiac field artifact of the EEG "
-                    f"(here: {sugg}; it was wrong on 1 of 6 test subjects), or to 'off'.")
             if np.isnan(pat):
                 raise ValueError(
                     'The cardiac field artifact of the EEG is not clear enough to estimate '
                     f"the PPG pulse arrival time (peak/median GFP = {info.get('ratio', np.nan):.1f}, "
-                    "2 needed): set 'ppg_transit' to the delay in ms.")
+                    f'2 needed): {choices}')
             warnings.warn(f'Pulse arrival time from the EEG cardiac field artifact: {pat:.0f} ms '
                           f"(peak/median GFP {info.get('ratio', np.nan):.1f}). This estimate was "
                           'wrong on 1 of 6 test subjects.')

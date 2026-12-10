@@ -141,11 +141,15 @@ removed 2 components, MATLAB's 1.
 
 ### 3. The same from a PPG
 
-The pulse reaches the finger about 100 ms after the heartbeat (here 112 ms). BrainBeats
-shifts the PPG pulses back by this delay, measured from the ECG of the file.
+The pulse reaches the finger about 110 ms after the heartbeat (here 112 ms). With
+`ppg_transit='auto'`, BrainBeats shifts the PPG pulses back by this delay, measured from
+the ECG of the file. Without an ECG, give the delay in ms, or `'default'` (113 ms to the
+pulse onsets, the median of 64 recordings at the finger). Without `ppg_transit`, the HEP
+stays time-locked to the pulses.
 
 ```python
-HEP_ppg = pop_run_hep(EEG, heart_signal='ppg', heart_channels=['PPG'], clean_eeg=True)
+HEP_ppg = pop_run_hep(EEG, heart_signal='ppg', heart_channels=['PPG'], ppg_transit='auto',
+                      clean_eeg=True)
 ```
 
 <p align="center" width="100%">

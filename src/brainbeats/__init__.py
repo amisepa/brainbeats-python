@@ -56,6 +56,7 @@ from .heart import analyze_heart, HeartResult  # noqa: E401
 from .csd_transform import csd_transform_data, csd_matrix, get_gh  # noqa: E401
 from .estimate_pat import estimate_pat  # noqa: E401
 from .estimate_pat_eeg import estimate_pat_eeg  # noqa: E401
+from .default_pat import default_pat  # noqa: E401
 from .remove_heart_regression import remove_heart_regression  # noqa: E401
 from .cfa import cfa_map, cfa_amplitude, cfa_report  # noqa: E401
 from .compute_hep_tf import compute_hep_tf  # noqa: E401

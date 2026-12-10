@@ -51,7 +51,7 @@ def default_params(**over):
         icamethod=2,                 # 1 picard | 2 infomax | 3 replicable infomax
         conf_thresh=0.75,            # ICLabel heart-probability removal threshold
         heart_removal='none',        # 'none' (MATLAB's default) | 'ica' | 'ecg_regression'
-        ppg_transit='auto',          # PPG only: 'auto' | 'eeg' | 'off' | ms | label
+        ppg_transit='off',           # PPG only: 'off' | 'auto' | label | ms | 'default' | 'eeg'
         clean_method='asr_ica',      # 'asr_ica' | 'gedai' (gedai not ported yet)
         # --- run_HEP ---
         hep_window=(-300, 600),      # ms, or 'adaptive'

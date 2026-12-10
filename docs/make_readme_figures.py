@@ -78,7 +78,8 @@ def part_ppg():
     def run(**kw):
         def f():
             EEG = eegprep.pop_loadset(fetch_sample('sub-047_rest.set'))
-            H = pop_run_hep(EEG, heart_signal='ppg', heart_channels=['PPG'], clean_eeg=True, **kw)
+            H = pop_run_hep(EEG, heart_signal='ppg', heart_channels=['PPG'], clean_eeg=True,
+                            **{'ppg_transit': 'auto', **kw})
             R = H['brainbeats']['roi']
             return {'hep': np.asarray(R['hep'], float).ravel(), 'times': np.asarray(R['hep_times']),
                     'pat': H['brainbeats'].get('preprocessings', {}).get('ppg_transit'),

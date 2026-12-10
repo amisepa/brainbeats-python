@@ -63,7 +63,8 @@
   docs/make_readme_figures.py. Not ported: the 3-D head of the asymmetry, the interactive
   plots (plot_NN's review window), the PPG IC figure. Topographies use a thin-plate RBF,
   not EEGLAB's v4 interpolation; parula is approximated.
-- remove_heart_regression and estimate_pat_eeg are still v1.6 ports (1-based beats inside;
+- remove_heart_regression is still a v1.6 port, and estimate_pat_eeg keeps its 1-based beats
+  (its search window and text are v1.7 since 2026-12-10;
   run_hep passes Rpeaks + 1); keep_heart's filter is eegprep's pop_eegfiltnew.
 - compute_fe, fractal_volatility and compute_psd (v1.6) are no longer exported or used
   (bb_fuzzy_fractal, bb_compute_psd replace them): delete them and their tests in
