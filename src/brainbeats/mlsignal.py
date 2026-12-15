@@ -18,7 +18,7 @@ from scipy.ndimage import maximum_filter1d, minimum_filter1d
 from .matlab_utils import matlab_round
 
 __all__ = ['fir1', 'filtfilt', 'hann', 'butter', 'prctile', 'mad', 'trimmean',
-           'findpeaks', 'movmax', 'movmin', 'movmedian', 'pchip_fill']
+           'findpeaks', 'movmax', 'movmin', 'movmedian', 'movmean', 'pchip_fill', 'interp1']
 
 
 def fir1(order, wn, ftype='low'):
@@ -42,8 +42,8 @@ def filtfilt(b, a, x):
     reflection at each end (n = max(len(a), len(b))) and steady-state initial
     conditions. scipy's default pads 3 x n.
 
-    A vector x through an FIR filter of 200 taps or more (a = 1: get_RR's
-    high-pass filters) is convolved by FFT (overlap-add) instead of scipy's
+    Each row of x is filtered (a vector: the vector). Through an FIR filter of
+    200 taps or more (a = 1: get_RR's high-pass filters), it is convolved by FFT (overlap-add) instead of scipy's
     direct convolution, with the steady-state initial conditions in closed form
     (the input before the first sample held at its value) instead of a dense
     (n - 1)-square solve. On 300-s synthetic ECGs at 130-1000 Hz the output was
@@ -56,8 +56,8 @@ def filtfilt(b, a, x):
     x = np.asarray(x, float)
     nfilt = max(b.size, a.size)
     padlen = max(1, 3 * (nfilt - 1))
-    if a.size == 1 and b.size >= _FFT_MIN_TAPS and x.ndim == 1:
-        if x.size <= padlen:          # scipy's message
+    if a.size == 1 and b.size >= _FFT_MIN_TAPS:
+        if x.shape[-1] <= padlen:          # scipy's message
             raise ValueError('The length of the input vector x must be greater than '
                              f'padlen, which is {padlen}.')
         return _fir_filtfilt(b / a[0], x, padlen)
@@ -65,24 +65,24 @@ def filtfilt(b, a, x):
 
 
 def _fir_filtfilt(b, x, padlen):
-    """filtfilt of a vector x by the FIR filter b (a = 1), by FFT."""
+    """filtfilt of each row of x by the FIR filter b (a = 1), by FFT."""
     # center on the mid-range, so the FFT's rounding scales with the signal's
     # range, not its offset; a constant c comes out as c * sum(b)^2
-    c = 0.5 * (x.min() + x.max())
+    c = 0.5 * (x.min(axis=-1, keepdims=True) + x.max(axis=-1, keepdims=True))
     xc = x - c
-    ext = np.concatenate((2 * xc[0] - xc[padlen:0:-1], xc,
-                          2 * xc[-1] - xc[-2:-padlen - 2:-1]))      # odd reflection
+    ext = np.concatenate((2 * xc[..., :1] - xc[..., padlen:0:-1], xc,
+                          2 * xc[..., -1:] - xc[..., -2:-padlen - 2:-1]), axis=-1)      # odd reflection
     y = _fir_steady(b, ext)
-    y = _fir_steady(b, y[::-1])[::-1]
+    y = _fir_steady(b, y[..., ::-1])[..., ::-1]
     g = b.sum()
-    return y[padlen:-padlen] + c * g * g
+    return y[..., padlen:-padlen] + c * g * g
 
 
 def _fir_steady(b, x):
     """lfilter(b, 1, x, zi=lfilter_zi(b, 1) * x[0]): the FIR filter's steady
     state for x[0] is the input before the first sample held at x[0]."""
-    xx = np.concatenate((np.full(b.size - 1, x[0]), x))
-    return _sig.oaconvolve(xx, b, mode='valid')
+    xx = np.concatenate((np.repeat(x[..., :1], b.size - 1, axis=-1), x), axis=-1)
+    return _sig.oaconvolve(xx, b.reshape((1,) * (x.ndim - 1) + (-1,)), mode='valid', axes=-1)
 
 
 def hann(n):
@@ -158,9 +158,10 @@ def _local_maxima(y):
     return it[imax] - 1, it[iany] - 1
 
 
-def findpeaks(y, min_peak_height=-np.inf, min_peak_distance=0, prominence=False):
-    """MATLAB findpeaks(y, 'MinPeakHeight', h, 'MinPeakDistance', d) on a
-    vector without +Inf values. Returns 0-based peak indices in ascending
+def findpeaks(y, min_peak_height=-np.inf, min_peak_distance=0, prominence=False,
+              min_peak_prominence=0):
+    """MATLAB findpeaks(y, 'MinPeakHeight', h, 'MinPeakDistance', d,
+    'MinPeakProminence', p) on a vector without +Inf values. Returns 0-based peak indices in ascending
     order, and with prominence=True also their prominences (as the 4th output
     of MATLAB's findpeaks).
 
@@ -169,7 +170,8 @@ def findpeaks(y, min_peak_height=-np.inf, min_peak_distance=0, prominence=False)
     peak down (ties in index order), each kept peak deletes the others within
     +/- d samples, inclusive. Prominence: height above the higher of the two
     minima between the peak and the nearest higher sample on each side (or
-    the signal ends), computed on all peaks before the distance rule.
+    the signal ends), computed on all peaks; peaks below min_peak_prominence
+    are dropped before the distance rule.
     """
     y = np.asarray(y, float).ravel()
     if np.any(np.isposinf(y)):
@@ -177,8 +179,10 @@ def findpeaks(y, min_peak_height=-np.inf, min_peak_distance=0, prominence=False)
     ipk, _ = _local_maxima(y)
     ipk = ipk[y[ipk] > min_peak_height]
     prom = None
-    if prominence:
+    if prominence or min_peak_prominence > 0:
         prom = _sig.peak_prominences(y, ipk)[0] if ipk.size else np.zeros(0)
+        keep = prom >= min_peak_prominence
+        ipk, prom = ipk[keep], prom[keep]
     if ipk.size and min_peak_distance > 0:
         order = np.argsort(-y[ipk], kind='stable')          # sort(pks,'descend')
         deleted = np.zeros(ipk.size, bool)                   # in position order
@@ -233,6 +237,45 @@ def movmedian(x, k):
         ends = range(n)
     for i in ends:
         out[i] = np.median(x[max(0, i - h):min(n, i + h + 1)])
+    return out
+
+
+def movmean(x, k):
+    """MATLAB movmean(x, k) of a vector, shrinking windows at the ends; an even k
+    spans k/2 samples before and k/2 - 1 after."""
+    x = np.asarray(x, float).ravel()
+    k = int(k)
+    i = np.arange(x.size)
+    lo = np.maximum(i - k // 2, 0)
+    hi = np.minimum(i + (k - 1) // 2 + 1, x.size)
+    cs = np.concatenate(([0.0], np.cumsum(x)))
+    return (cs[hi] - cs[lo]) / (hi - lo)
+
+
+def interp1(x, v, xq, method='linear'):
+    """MATLAB interp1(x, v, xq, method, NaN): 'linear', 'pchip', 'spline'
+    (not-a-knot), 'next' or 'previous', NaN outside x (increasing). As MATLAB,
+    NaN values of v are left out for pchip and spline."""
+    x = np.asarray(x, float).ravel()
+    v = np.asarray(v, float).ravel()
+    xq = np.asarray(xq, float)
+    out = np.full(xq.shape, np.nan)
+    if method in ('pchip', 'spline'):
+        ok = ~np.isnan(v)
+        x, v = x[ok], v[ok]
+    if x.size < 2:
+        return out
+    with np.errstate(invalid='ignore'):
+        q = (xq >= x[0]) & (xq <= x[-1])
+    if method == 'linear':
+        out[q] = np.interp(xq[q], x, v)
+    elif method == 'next':
+        out[q] = v[np.searchsorted(x, xq[q], 'left')]
+    elif method == 'previous':
+        out[q] = v[np.searchsorted(x, xq[q], 'right') - 1]
+    else:
+        from scipy.interpolate import CubicSpline, PchipInterpolator
+        out[q] = (PchipInterpolator if method == 'pchip' else CubicSpline)(x, v)(xq[q])
     return out
 
 

@@ -5,7 +5,11 @@ compute_hep_tf and the permutations of cfa_map are those of MATLAB main.
 - rand: MT19937 initialised with init_genrand(seed) (numpy's RandomState
   with an integer seed; MATLAB's seed 0 is 5489), doubles from two 32-bit
   words (53 bits), as numpy's random_sample.
-- randi(imax): ceil(u * imax), one double each.
+- randi(imax): ceil(u * imax), one double each; randi([a b]): a +
+  floor(u * (b - a + 1)).
+- randn: by inversion, -sqrt(2) * erfcinv(2 * u), one double each: MATLAB's
+  numbers for a stream with 'NormalTransform','Inversion'. MATLAB's default
+  (ziggurat) is not reproduced: same distribution, other draws.
 - randperm(n): the order that sorts n doubles (stable).
 - randperm(n, k), k < n: two algorithms, measured against MATLAB R2026a
   (seeds 1-3000, n up to 5000, every output equal):
@@ -44,8 +48,19 @@ class RandStream:
             return float(self._rs.random_sample())
         return self._rs.random_sample(int(n))
 
+    def randn(self, n=None):
+        from scipy.special import erfcinv
+        return -np.sqrt(2) * erfcinv(2 * self.rand(n))
+
     def randi(self, imax, n=None):
+        """Integers from 1 to imax, or from a to b with imax = (a, b)."""
         u = self.rand(n)
+        if np.ndim(imax):
+            a, b = imax
+            if b < a:
+                raise ValueError('randi: the range is empty.')
+            k = a + np.floor(u * (b - a + 1))
+            return k.astype(np.int64) if n is not None else int(k)
         return (np.ceil(u * imax).astype(np.int64) if n is not None
                 else int(np.ceil(u * imax)))
 

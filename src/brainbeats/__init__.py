@@ -36,6 +36,23 @@ Heartbeat-evoked potentials (tests/test_hep_parity.py; 0-based samples and heart
     pop_run_hep        brainbeats_process 'hep' on an EEGLAB dataset (heart channels
                        in it): process_heart, then run_hep
 
+Brain-heart coupling (tests/test_coupling_parity.py, test_comod.py,
+test_coupling_engine.py; 0-based samples, channels and variables):
+    pop_run_coupling   brainbeats_process 'coupling' on an EEGLAB dataset (heart
+                       channels, respiration, PPG in it)
+    run_coupling       the same from arrays (EEG, heartbeats, respiration)
+    get_coupling_series  EEG band power per region, heart period, respiration, PPG
+    compute_coupling   Granger causality (state space, F-tests, bootstrap), transfer
+                       entropy, time-reversed GC, per window and over the recording
+    compute_comod      comodulation coherence of EEG envelopes with the heart period,
+                       partial given respiration, lags, circular-shift null
+    coupling_links, report_coupling   the links sorted into classes, the checks, and
+                       the report in sentences (no figure)
+    var_fit, var_order, var_ssgc, var_spectral, var_sim, var_design   VAR engine
+    comod_envelopes, comod_segments, comod_stats   steps of compute_comod
+    view_coupling      interactive view (the MATLAB plugin's page): coherence, partial
+                       coherence, total and direct Granger, transfer entropy, respiration
+
 Figures (brainbeats.plots, matplotlib: pip install brainbeats[plot]): the MATLAB
 plugin's heartbeat, HEP, QRS-map, IC, spectrum, scalp-map and coherence figures.
 Sample data: fetch_sample (BrainBeats' sample recordings, for the tutorial).
@@ -50,7 +67,7 @@ One module per MATLAB function (same names, snake_case). Sample indices are
 """
 from __future__ import annotations
 
-__version__ = '0.1.0'
+__version__ = '0.2.0'
 
 from .heart import analyze_heart, HeartResult  # noqa: E401
 from .csd_transform import csd_transform_data, csd_matrix, get_gh  # noqa: E401
@@ -83,4 +100,13 @@ from .get_sqi_ppg import get_sqi_ppg  # noqa: E401
 from .rpeak_qa import rpeak_qa  # noqa: E401
 from .get_hrv_coherence import get_hrv_coherence  # noqa: E401
 from .bb_fuzzy_fractal import bb_fuzzy_fractal  # noqa: E401
+from .var_model import var_design, var_fit, var_order, var_sim, var_spectral, var_ssgc  # noqa: E401
+from .get_coupling_series import get_coupling_series  # noqa: E401
+from .compute_coupling import compute_coupling  # noqa: E401
+from .comod import comod_envelopes, comod_segments, comod_stats  # noqa: E401
+from .compute_comod import compute_comod  # noqa: E401
+from .coupling_links import coupling_links  # noqa: E401
+from .report_coupling import report_coupling  # noqa: E401
+from .run_coupling import run_coupling, pop_run_coupling  # noqa: E401
+from .view_coupling import view_coupling  # noqa: E401
 from .stream import HeartStream, QRSDetector, NNCleaner, CoherenceTracker  # noqa: E401

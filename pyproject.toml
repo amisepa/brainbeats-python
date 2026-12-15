@@ -45,7 +45,7 @@ Issues = "https://github.com/amisepa/brainbeats-python/issues"
 version = { attr = "brainbeats.__version__" }
 
 [tool.setuptools.package-data]
-brainbeats = ["standard_1005.ced"]
+brainbeats = ["standard_1005.ced", "view_coupling.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

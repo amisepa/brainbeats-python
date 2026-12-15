@@ -17,13 +17,15 @@ brain-heart research. It provides:
 3. **Real time**: heartbeats, NN intervals and heart rhythm coherence from an ECG or R-R
    intervals streamed chunk by chunk (Python only).
 
-**Status, version 0.1 (alpha).** The heart and HRV side gives the same results as the
+**Status, version 0.2 (alpha).** The heart and HRV side gives the same results as the
 MATLAB plugin on the parity references: BrainBeats' sample recording, 64 ECG and PPG
 recordings of ds003838 and 48 MIT-BIH records (beats, signal quality, NN intervals, HRV
 features, heart rhythm coherence). The EEG features and the HEP steps after the EEG cleaning
 (epochs, QRS map, HRSP, HRPC, surrogate heartbeats with MATLAB's random draws) give the same
 results on BrainBeats' sample recording and a ds003838 recording. The EEG cleaning is not the
-same as MATLAB's: see [Good to know](#good-to-know).
+same as MATLAB's: see [Good to know](#good-to-know). Brain-heart coupling (0.2) ports the analysis of the plugin's
+`brain-heart` branch, to be released in BrainBeats 1.8: the same results on simulated
+recordings.
 
 ## Installation
 
@@ -58,7 +60,8 @@ respiration of a meditator from [ds008836](https://openneuro.org/datasets/ds0088
 
 ```python
 import eegprep
-from brainbeats import fetch_sample, pop_run_hep, pop_run_features, analyze_heart, plots
+from brainbeats import (fetch_sample, pop_run_hep, pop_run_features, pop_run_coupling,
+                        analyze_heart, plots)
 
 EEG = eegprep.pop_loadset(fetch_sample('sub-047_rest.set'))   # an EEGLAB dataset (dict)
 ```
@@ -213,6 +216,34 @@ the score of each window.
   <img width="80%" alt="Heart rhythm coherence at rest and with slow breathing" src="https://raw.githubusercontent.com/amisepa/brainbeats-python/main/docs/figures/coherence.png">
 </p>
 <p align="center"><em>At rest, the heart rate follows fast, irregular breathing (coherence score 1.82). With one breath every 11 s, it becomes a regular wave at the breathing frequency (5.65, at 0.092 Hz). Bottom: the score of each 64-s window, every 5 s.</em></p>
+
+### 6. Brain-heart coupling
+
+How EEG power and the heart period fluctuate together at the time scales of heart rate
+variability (LF 0.04-0.15 Hz, HF 0.15-0.4 Hz), beyond what respiration drives in both:
+
+```python
+EEG = eegprep.pop_loadset(fetch_sample('sub-047_rest.set'))
+C = pop_run_coupling(EEG, heart_signal='ecg', heart_channels=['ECG'])
+print('\n'.join(C['report']))
+```
+
+- Strength (`C['comod']`): comodulation coherence of each channel's EEG power envelopes
+  with the heart period, total and partial given respiration, with its lag (> 0 when EEG
+  power changes first) and a circular-shift null (`p_corr`: corrected over the tests).
+- Direction (`C['table']`): Granger causality per region and band (conditional on the
+  other bands and respiration, pairwise, in LF and HF), transfer entropy and time-reversed
+  Granger causality; `C['windows']` per 5-min window.
+- Respiration: a channel labelled resp/rsp/breath when there is one, otherwise derived from
+  the ECG (R-S amplitude) or the PPG (`coupling_resp`). The cardiac field is removed from
+  the EEG before the band powers (`coupling_cfa`).
+
+On `sub-047_rest.set` (about 40 s), no EEG-heart link survives the corrections; the report
+says so, and lists the three found only before correction. The tables are lists of dicts
+(`pandas.DataFrame(C['comod']['table'])`). `run_coupling` does the same from arrays.
+`view_coupling(C)` opens the MATLAB plugin's interactive page (the same file), with buttons
+for coherence, partial coherence, total and direct Granger causality, transfer entropy and
+respiration's influence; in a notebook it shows inline. The other figures are not ported.
 
 ### Outputs
 

@@ -77,3 +77,26 @@
 - Tests: the references never vary hrv_overlap or prsa_thresh and hold no 60-120-s
   recording and no ULF case; test_heart_parity compares the keys of the MATLAB reference
   only, and not hep_beats or Npeaks in the e2e cases.
+
+## Brain-heart coupling (port of the brain-heart branch, 2026-12-14)
+- Ported from BrainBeats-bhi (branch brain-heart, uncommitted files included): get_coupling_series,
+  compute_coupling and the var_* engine, compute_comod and the comod_* steps, coupling_links,
+  the text of report_coupling, and brainbeats_process mode 3 as run_coupling /
+  pop_run_coupling. Regenerate the references (tests/matlab/export_coupling_reference.m)
+  when the MATLAB functions change: the exporter skips existing files, write to a new folder.
+- view_coupling writes the MATLAB plugin's page (src/brainbeats/view_coupling.html, a byte
+  copy: tests/test_view_coupling.py checks it against a MATLAB checkout next door; copy it
+  again after each change there). Not ported: plot_coupling, report_coupling's figure, the GUI,
+  saving; clean_eeg=True runs step 0 only (no ASR, ICA): artifacts removed beforehand can
+  be given as NaN samples.
+- compute_comod with an ECG reference matches MATLAB to ~1e-5 only: MATLAB's ECG envelopes
+  (single) make the heart period and respiration series single and their spectra are
+  computed in single arithmetic (Y = [Y; ec] in compute_comod.m). Python rounds the series
+  to single as MATLAB does but transforms them in double. Without an ECG: ~1e-8.
+- The sample references (sample_ecg, sample_ecg_boot) are in the full set only.
+- Possible MATLAB issue, ported as it is: a flat channel as its own region (log10(0) = -Inf)
+  drops respiration and the vascular series from every model. Fixed in both (2026-12-14/15):
+  a skipped region shifted the region names of the residual checks; the report's "Data" line
+  and the view's subtitle counted grid samples as heartbeats with coupling_grid 'uniform', and
+  heart samples where the EEG is missing (data_summary; the references' report line was
+  recomputed).
