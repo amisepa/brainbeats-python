@@ -23,9 +23,8 @@ recordings of ds003838 and 48 MIT-BIH records (beats, signal quality, NN interva
 features, heart rhythm coherence). The EEG features and the HEP steps after the EEG cleaning
 (epochs, QRS map, HRSP, HRPC, surrogate heartbeats with MATLAB's random draws) give the same
 results on BrainBeats' sample recording and a ds003838 recording. The EEG cleaning is not the
-same as MATLAB's: see [Good to know](#good-to-know). Brain-heart coupling (0.2) ports the analysis of the plugin's
-`brain-heart` branch, to be released in BrainBeats 1.8: the same results on simulated
-recordings.
+same as MATLAB's: see [Good to know](#good-to-know). Brain-heart coupling (0.2) ports the plugin's (BrainBeats 1.7):
+the same results on simulated recordings and, end to end, on the sample recording.
 
 ## Installation
 

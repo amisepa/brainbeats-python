@@ -9,8 +9,7 @@ options each), engine.mat, and in the full set the sample_* cases
 (brainbeats_process on sample_data/dataset.set: run_coupling from MATLAB's
 heartbeats, and pop_run_coupling end to end when both heart pipelines agree).
 
-Deterministic outputs are compared to 1e-6 of each array's largest magnitude
-(3e-5 for compute_comod with an ECG reference: see LOOSE);
+Deterministic outputs are compared to 1e-6 of each array's largest magnitude;
 p-values from shifts and bootstraps are counts and must be equal. The bootstrap
 of compute_coupling is matched number for number when MATLAB's Gaussian numbers
 are drawn by inversion (sim_boot), and compared statistically with MATLAB's
@@ -37,13 +36,6 @@ SAMPLE = [f for f in FILES if f.stem.startswith('sample_')]
 ENGINE = [f for f in FILES if f.stem == 'engine']
 
 RTOL = 1e-6
-# compute_comod with an ECG reference: in MATLAB the single-precision ECG envelopes
-# make the heart period and respiration series single too (Y = [Y; ec]), so they
-# are detrended and transformed in single arithmetic: ~1e-5 relative error in
-# their spectra, which Python cannot reproduce number for number
-LOOSE = 3e-5
-SINGLE = ('comod.coh', 'comod.pcoh', 'comod.coh_null', 'comod.pcoh_null', 'comod.chan', 'comod.band',
-          'comod.ecg_ref', 'comod.table', 'comod.breath_rate')
 COUNTS = ('.p', '.p_coh', '.p_pcoh', '.coh_p', '.p_corr', '.coh_p_corr', '.p_lf', '.p_hf', '.p_te')
 INDEX = ('chans',)      # 1-based in MATLAB
 
@@ -90,8 +82,6 @@ class Diff:
             self.fail.append(f'{where}: rel. diff {d:.3g} (py {a[ok][i]!r}, mat {b[ok][i]!r})')
 
     def tree(self, a, b, where, rtol=RTOL):
-        if any(where.startswith(s) for s in SINGLE):
-            rtol = max(rtol, LOOSE)
         if any(where.endswith(s) for s in COUNTS):
             rtol = min(rtol, 1e-9)              # counts of shifts or bootstrap samples
         if isinstance(b, dict):
@@ -300,7 +290,7 @@ def _sample(case):
     from pathlib import Path
     pop_loadset = pytest.importorskip('eegprep').pop_loadset
     up = Path(__file__).resolve().parents[2]
-    for f in (up / 'BrainBeats-bhi' / 'sample_data' / 'dataset.set', up / 'BrainBeats' / 'sample_data' / 'dataset.set'):
+    for f in (up / 'BrainBeats' / 'sample_data' / 'dataset.set', up / 'BrainBeats-bhi' / 'sample_data' / 'dataset.set'):
         if f.exists():
             break
     else:
@@ -358,8 +348,8 @@ def test_sample_matches_matlab(path):
 @pytest.mark.skipif(not SAMPLE, reason='no sample coupling references (full set only)')
 def test_sample_pop_run_coupling():
     """pop_run_coupling end to end, when the heart pipeline of the MATLAB checkout
-    finds the same beats (the brain-heart branch has an older get_RR and
-    clean_rr than main, which the package ports)."""
+    finds the same beats (as since the merge of the brain-heart branch
+    into main)."""
     path = next(f for f in SAMPLE if f.stem == 'sample_ecg') if any(f.stem == 'sample_ecg' for f in SAMPLE) else SAMPLE[0]
     case = load_case(path)
     EEG, kw, opts = _sample(case)

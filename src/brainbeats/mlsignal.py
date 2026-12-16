@@ -64,6 +64,20 @@ def filtfilt(b, a, x):
     return _sig.filtfilt(b, a, x, padtype='odd', padlen=padlen)
 
 
+def filtfilt_sos(sos, g, x):
+    """MATLAB filtfilt(sos, g, x) (R2026a): each second-order section in turn,
+    forward and backward, with 3 x the whole filter's order of odd reflection
+    at each end and steady-state initial conditions; the gain g scales the
+    first section's numerator."""
+    sos = np.array(sos, float, ndmin=2)
+    sos[0, :3] *= g
+    padlen = max(1, 3 * 2 * sos.shape[0])
+    y = np.asarray(x, float)
+    for s in sos:
+        y = _sig.filtfilt(s[:3] / s[3], s[3:] / s[3], y, padtype='odd', padlen=padlen)
+    return y
+
+
 def _fir_filtfilt(b, x, padlen):
     """filtfilt of each row of x by the FIR filter b (a = 1), by FFT."""
     # center on the mid-range, so the FFT's rounding scales with the signal's

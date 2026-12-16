@@ -84,6 +84,26 @@ def get_coupling_series(X, fs, chanlocs, beats, NN_t, NN, resp=None, opt=None, b
                              f'of the grid rate ({fso:g} Hz).')
         step = int(matlab_round(fs / fso))                # EEG samples per grid point
     regions = _make_regions(o['regions'], chanlocs, n_chan)
+    # Flat channels (e.g. the reference) have no power, log10(0) = -inf: left
+    # out of their region; a region with only flat channels is dropped
+    with warnings.catch_warnings():                     # all-NaN channels: flat too
+        warnings.simplefilter('ignore', RuntimeWarning)
+        flat = ~(np.nanmax(X, axis=1) - np.nanmin(X, axis=1) > 0) if X.shape[1] else np.ones(n_chan, bool)
+    if flat.any():
+        kept = []
+        for r in regions:
+            keep = ~flat[r['chans']]
+            if keep.all():
+                kept.append(r)
+            elif not keep.any():
+                warnings.warn(f"Region {r['name']} left out: its channels are flat.")
+            else:
+                gone = [lab for lab, k in zip(r['labels'], keep) if not k]
+                warnings.warn(f"Region {r['name']}: flat channel(s) {', '.join(gone)} left out.")
+                kept.append({**r, 'chans': r['chans'][keep], 'labels': [lab for lab, k in zip(r['labels'], keep) if k]})
+        regions = kept
+        if not regions:
+            raise ValueError("get_coupling_series: every region's channels are flat.")
     nr = len(regions)
 
     # Short gaps bridged for the filters only (linear interpolation); every

@@ -30,13 +30,14 @@ Copyright (C) Cedric Cannard, BrainBeats 2026 (MATLAB and Python).
 from __future__ import annotations
 
 import numpy as np
+import scipy.signal as _sig
 
 from .comod import (auto_spectrum, band_index, band_means, coherences, comod_envelopes,
                     comod_segments, comod_stats, freq_first, runs_of, segment_operator,
                     segment_transform)
 from .matlab_utils import matlab_round
 from .mlrand import RandStream
-from .mlsignal import butter, filtfilt, findpeaks, interp1, movmax
+from .mlsignal import filtfilt_sos, findpeaks, interp1, movmax
 from .var_model import one_blas_thread
 
 __all__ = ['compute_comod']
@@ -169,14 +170,12 @@ def _compute(X, fs, NN_t, NN, resp, opt):
     Y = np.vstack([h, *cond])
     has_ecg = o['ecg'] is not None and np.size(o['ecg']) > 0
     if has_ecg:
-        ec = comod_envelopes(np.asarray(o['ecg'], float).ravel(), fs, car, fs_g)[0][0].astype(float)
+        ec = comod_envelopes(np.asarray(o['ecg'], float).ravel(), fs, car, fs_g)[0][0].astype(float)  # double, as in MATLAB
         if _count_segments(base & np.isfinite(ec).all(axis=0), Ls) < 0.9 * _count_segments(base, Ls):
             has_ecg = False                                # it would cost EEG segments
             warn.append('No ECG reference: the ECG channel is flat or interrupted.')
         else:
-            # as in MATLAB, where the single-precision ECG envelopes make the
-            # whole of Y single: heart period and respiration rounded to single
-            Y = np.vstack([Y, ec]).astype(np.float32).astype(float)
+            Y = np.vstack([Y, ec])
 
     # Segments
     valid = np.isfinite(E).all(axis=0) & np.isfinite(Y).all(axis=0)
@@ -465,8 +464,12 @@ def _count_segments(valid, Ls):
 def _breaths(resp, fs, tq):
     """Breath amplitude and rate (per min) per breath (peaks of the 0.05-0.5 Hz
     band-passed signal, prominence 0.6 IQR, >= 1.5 s apart), interpolated at tq."""
-    b, a = butter(2, np.array([0.05, 0.5]) / (fs / 2))
-    y = filtfilt(b, a, resp - resp.mean())
+    # second-order sections, as zp2sos gives them (gain apart): the transfer
+    # function is ill-conditioned at high sampling rates (4e-4 at 2000 Hz)
+    sos = _sig.butter(2, np.array([0.05, 0.5]) / (fs / 2), btype='bandpass', output='sos')
+    g = sos[0, 0]
+    sos[0, :3] /= g
+    y = filtfilt_sos(sos, g, resp - resp.mean())
     ys = np.sort(y)
     n = ys.size
     iqr = ys[int(np.ceil(0.75 * n)) - 1] - ys[int(np.ceil(0.25 * n)) - 1]

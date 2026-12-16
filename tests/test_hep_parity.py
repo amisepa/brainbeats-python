@@ -195,6 +195,8 @@ def _report(diffs):
 # ------------------------------------------------------------------- tests
 @pytest.mark.parametrize('path', CASES, ids=[f.stem for f in CASES])
 def test_run_hep(path):
+    if 'ics' in path.stem:                                  # IC labels need ICLabel
+        pytest.importorskip('eegprep', reason='the IC case needs ICLabel (the hep extra)')
     c, H = run_case(path)
     assert not np.size(c['err']), c['err']
     diffs = []

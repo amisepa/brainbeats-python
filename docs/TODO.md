@@ -14,9 +14,6 @@
 - CI runs no EEG-feature or HEP parity: the bundled subset is heart and HRV only. Small
   public candidates from the full set: eeg/sample_1chan (70 kB), eeg/units (0.3 MB),
   hep/units (34 kB), hep/tf_direct (1.1 MB); the run_hep cases are 14-63 MB each.
-- tests/test_hep_parity.py::test_run_hep[sample_ics] fails instead of skipping without the `hep`
-  extra (no ICLabel: bb.ics.iclabel empty vs MATLAB 63 x 7); seen in a clean venv with the full
-  references (2026-12-15).
 - `import brainbeats` takes ~2 s (SciPy submodules imported by every module).
 - CI does not install `hep` (eegprep, PyTorch): the HEP and EEG cleaning run on Windows
   (this laptop) and once by hand on an M1 Mac (2026-12-09, Python 3.14: the README
@@ -92,13 +89,12 @@
   again after each change there). Not ported: plot_coupling, report_coupling's figure, the GUI,
   saving; clean_eeg=True runs step 0 only (no ASR, ICA): artifacts removed beforehand can
   be given as NaN samples.
-- compute_comod with an ECG reference matches MATLAB to ~1e-5 only: MATLAB's ECG envelopes
-  (single) make the heart period and respiration series single and their spectra are
-  computed in single arithmetic (Y = [Y; ec] in compute_comod.m). Python rounds the series
-  to single as MATLAB does but transforms them in double. Without an ECG: ~1e-8.
 - The sample references (sample_ecg, sample_ecg_boot) are in the full set only.
-- Possible MATLAB issue, ported as it is: a flat channel as its own region (log10(0) = -Inf)
-  drops respiration and the vascular series from every model. Fixed in both (2026-12-14/15):
+- Issues found by the port, fixed in both (2026-12-14 to 16): the ECG reference's envelopes
+  were single in MATLAB (comod with an ECG matched to ~1e-5 only; now 1e-6 like the rest); a
+  flat channel as its own region (log10(0) = -Inf) dropped respiration from every model (flat
+  channels now left out of their region); breaths() band-passed in transfer-function form
+  (now second-order sections, mlsignal.filtfilt_sos = MATLAB filtfilt(sos, g));
   a skipped region shifted the region names of the residual checks; the report's "Data" line
   and the view's subtitle counted grid samples as heartbeats with coupling_grid 'uniform', and
   heart samples where the EEG is missing (data_summary; the references' report line was

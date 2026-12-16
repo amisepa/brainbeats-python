@@ -67,7 +67,7 @@ One module per MATLAB function (same names, snake_case). Sample indices are
 """
 from __future__ import annotations
 
-__version__ = '0.2.0'
+__version__ = '0.2.1'
 
 from .heart import analyze_heart, HeartResult  # noqa: E401
 from .csd_transform import csd_transform_data, csd_matrix, get_gh  # noqa: E401
