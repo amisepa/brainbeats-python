@@ -14,6 +14,9 @@
 - CI runs no EEG-feature or HEP parity: the bundled subset is heart and HRV only. Small
   public candidates from the full set: eeg/sample_1chan (70 kB), eeg/units (0.3 MB),
   hep/units (34 kB), hep/tf_direct (1.1 MB); the run_hep cases are 14-63 MB each.
+- tests/test_hep_parity.py::test_run_hep[sample_ics] fails instead of skipping without the `hep`
+  extra (no ICLabel: bb.ics.iclabel empty vs MATLAB 63 x 7); seen in a clean venv with the full
+  references (2026-12-15).
 - `import brainbeats` takes ~2 s (SciPy submodules imported by every module).
 - CI does not install `hep` (eegprep, PyTorch): the HEP and EEG cleaning run on Windows
   (this laptop) and once by hand on an M1 Mac (2026-12-09, Python 3.14: the README

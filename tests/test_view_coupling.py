@@ -10,7 +10,6 @@ import re
 
 import numpy as np
 import pytest
-from threadpoolctl import threadpool_limits
 
 from brainbeats.run_coupling import run_coupling
 from brainbeats.view_coupling import coupling_view_data, view_coupling
@@ -46,9 +45,8 @@ def coupling():
     locs = [dict(labels=lab, theta=a, radius=r) for lab, a, r in
             zip(labs, [0, -39, 39, 90, -90, 90, 180, -162], [.25, .33, .33, 0, .25, .25, .25, .5])]
     X = rng.standard_normal((8, n)) * 10
-    with threadpool_limits(1):
-        return run_coupling(X, fs, beats=beats, chanlocs=locs, resp=resp, coupling_nboot=20,
-                            coupling_comod_nnull=100, verbose=False)
+    return run_coupling(X, fs, beats=beats, chanlocs=locs, resp=resp, coupling_nboot=20,
+                        coupling_comod_nnull=100, verbose=False)   # one BLAS thread inside
 
 
 def test_page_data(coupling, tmp_path):
