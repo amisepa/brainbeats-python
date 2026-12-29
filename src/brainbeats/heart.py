@@ -104,7 +104,9 @@ def analyze_heart(signal, fs, heart_signal='ecg', *, labels=None, hrv=True, verb
                    ecg_refperiod (0.25 s), ecg_polarity (None: detected),
                    ecg_adaptive_pol (False), ecg_flip_signal (True), ecg_bandpass,
                    ppg_polarity (None: detected), ppg_bandpass (True),
-                   ppg_detect_mode ('valleys' | 'peaks'), ppg_height_method
+                   ppg_detect_mode ('upslope': steepest point of each pulse's
+                   rise, intervals closest to the ECG's | 'valleys': pulse
+                   onsets | 'peaks': systolic peaks), ppg_height_method
                    ('prominence' | 'mad' | 'std' | 'trimmean');
                    RR cleaning: ectopic_rule ('adaptive' | 'ratio' | 'none');
                    HRV: hrv_spec ('LombScargle' | 'LombScargle_norm' | 'welch' |
@@ -145,6 +147,8 @@ def analyze_heart(signal, fs, heart_signal='ecg', *, labels=None, hrv=True, verb
             raise ValueError(f'analyze_heart: unknown HRV domain(s) {bad}; use {DOMAINS}.')
 
     params = {'heart_signal': kind, 'analysis': 'features', **options}
+    if kind == 'ppg' and not params.get('ppg_detect_mode'):
+        params['ppg_detect_mode'] = 'upslope'
     # get_rr and get_hrv_features print as the MATLAB functions do, whatever verbose
     quiet = contextlib.nullcontext() if verbose else contextlib.redirect_stdout(io.StringIO())
     features = {}

@@ -2,8 +2,10 @@
 brainbeats_process.m: no shift unless chosen ('off' by default, with a
 warning); a number shifts by that delay, 'auto' measures it on an ECG channel
 (resampled to the EEG rate) and stops without one, 'default' uses default_pat
-(113 ms to the onsets, 407 ms to the systolic peaks), 'eeg' stops when the
-cardiac field artifact is not clear."""
+(113 ms to the onsets, 252 ms to the upslopes, 407 ms to the systolic peaks),
+'eeg' stops when the cardiac field artifact is not clear. For the coupling,
+'default' is the default."""
+import warnings
 
 import numpy as np
 import pytest
@@ -105,7 +107,7 @@ def test_no_shift_unless_chosen():
         assert info == {}
 
 
-@pytest.mark.parametrize('mode, pat', [('valleys', 113.0), ('peaks', 407.0)])
+@pytest.mark.parametrize('mode, pat', [('valleys', 113.0), ('upslope', 252.0), ('peaks', 407.0)])
 def test_default(mode, pat):
     pk = _ppg_beats(_beats(60))
     with pytest.warns(UserWarning, match=f'default pulse arrival time of {pat:.0f} ms'):
@@ -115,3 +117,19 @@ def test_default(mode, pat):
     np.testing.assert_array_equal(out, (pk - shift)[pk - shift >= 0])
     assert info['method'] == 'default' and info['median'] == pat and info['shift'] == shift
     assert 'ds003838' in info['source'] and 'note' not in info
+
+
+def test_coupling_shifts_by_default(capsys):
+    """Coupling: 'default' unless set, without a warning; 'off' warns about the lags."""
+    pk = _ppg_beats(_beats(60))
+    base = {'analysis': 'coupling', 'ppg_detect_mode': 'upslope'}
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        out, info = ppg_transit_shift(base, None, None, FS, pk)
+    np.testing.assert_array_equal(out, (pk - 63)[pk - 63 >= 0])
+    assert info['median'] == 252 and '62 resting recordings' in info['source']
+    assert 'Coupling: ' in capsys.readouterr().out
+    with pytest.warns(UserWarning, match='EEG-first'):
+        out, info = ppg_transit_shift({**base, 'ppg_transit': 'off'}, None, None, FS, pk)
+    np.testing.assert_array_equal(out, pk)
+    assert info == {}

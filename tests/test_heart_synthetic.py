@@ -47,6 +47,36 @@ def test_ppg_onsets(sign, capsys):
     assert np.std(dt) < 0.005
 
 
+@pytest.mark.parametrize('sign', [1, -1])
+def test_ppg_upslopes(sign, capsys):
+    """'upslope': the pulses of 'valleys', each timed later, on its rise and
+    before its systolic peak, with intervals closer to the true ones."""
+    beats = _beats(120, 3)
+    n = int(120 * FS)
+    out = {m: get_rr(sign * _ppg(beats, n, 4), np.arange(n) / FS * 1000,
+                     {'fs': FS, 'heart_signal': 'ppg', 'ppg_detect_mode': m})
+           for m in ('valleys', 'upslope', 'peaks')}
+    on, up = out['valleys'][2], out['upslope'][2]
+    assert on.size == up.size
+    d = (up - on) / FS
+    assert d.min() > 0 and 0.03 < np.median(d) < 0.3
+    pk = out['peaks'][2]
+    assert np.all(pk[np.minimum(np.searchsorted(pk, up), pk.size - 1)][:-1] - up[:-1] < 0.3 * FS)
+    err = {}
+    for m in ('valleys', 'upslope'):
+        t = out[m][1]
+        lag = t - beats[np.searchsorted(beats, t) - 1]
+        err[m] = np.std(lag)
+    assert err['upslope'] < err['valleys']
+
+
+def test_ppg_detect_mode_checked():
+    n = int(60 * FS)
+    with pytest.raises(ValueError, match='ppg_detect_mode'):
+        get_rr(_ppg(_beats(60, 3), n, 4), np.arange(n) / FS * 1000,
+               {'fs': FS, 'heart_signal': 'ppg', 'ppg_detect_mode': 'upslopes'})
+
+
 def test_seconds_refused():
     with pytest.raises(ValueError, match='seconds'):
         get_rr(np.zeros(1000), np.arange(1000) / FS, {'fs': FS, 'heart_signal': 'ecg'})

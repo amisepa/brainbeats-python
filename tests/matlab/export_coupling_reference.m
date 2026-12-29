@@ -28,6 +28,10 @@ function export_coupling_reference(outDir, bbRoot)
 % series with gaps and an exogenous input.
 % sample_*: brainbeats_process on sample_data/dataset.set (public), with the
 % outputs of the heart pipeline: compared end to end with pop_run_coupling.
+% pop_*: brainbeats_process on the simulated recording with its PPG as heart
+% signal: beats at the upslopes shifted back by the default pulse arrival time
+% (pop_ppg), at the onsets (pop_ppg_valleys), shifted by the delay measured on
+% the ECG (pop_ppg_auto), not shifted (pop_ppg_off); PPG-derived respiration.
 %
 % Files that exist are skipped. Usage (EEGLAB on the path for the sample):
 %   matlab -batch "eeglab; close; export_coupling_reference(outDir)"
@@ -74,6 +78,14 @@ if exist('pop_loadset', 'file')
     args = {'analysis', 'coupling', 'heart_signal', 'ecg', 'heart_channels', {'ECG'}, 'clean_eeg', false, ...
         'vis_outputs', false, 'vis_cleaning', false, 'save', false};
     sample_case(outDir, 'sample_ecg', E, [args {'coupling_nboot', 0}], false);
+    ppg = args; ppg{4} = 'ppg'; ppg{6} = {'PPG'};
+    sample_case(outDir, 'sample_ppg', E, [ppg {'coupling_nboot', 0}], false);
+    P = pop_input(I);
+    ppg = [ppg {'coupling_nboot', 0, 'coupling_comod_nnull', 40}];
+    sample_case(outDir, 'pop_ppg', P, ppg, false);
+    sample_case(outDir, 'pop_ppg_valleys', P, [ppg {'ppg_detect_mode', 'valleys'}], false);
+    sample_case(outDir, 'pop_ppg_auto', P, [ppg {'ppg_transit', 'auto'}], false);
+    sample_case(outDir, 'pop_ppg_off', P, [ppg {'ppg_transit', 'off'}], false);
     sample_case(outDir, 'sample_ecg_boot', E, [args {'coupling_nboot', 100, 'coupling_comod_nnull', 200}], true);
 else
     fprintf('No EEGLAB: sample cases skipped\n');
@@ -128,6 +140,18 @@ I.resp = double(I.resp_i16)*I.scale.resp;
 I.ecg = double(I.ecg_i16)*I.scale.ecg;
 I.ppg = double(I.ppg_i16)*I.scale.ppg;
 I.chanlocs = struct('labels', I.labels, 'theta', num2cell(I.theta), 'radius', num2cell(I.radius));
+end
+
+function E = pop_input(I)
+% The simulated recording as an EEGLAB dataset: EEG, ECG and PPG (single, as EEGLAB)
+E = eeg_emptyset;
+E.setname = 'sim'; E.srate = I.fs;
+E.data = single([I.X; I.ecg; I.ppg]);
+[E.nbchan, E.pnts] = size(E.data); E.trials = 1;
+E.xmin = 0; E.xmax = (E.pnts - 1)/E.srate;
+E.chanlocs = convertlocs(I.chanlocs, 'topo2all');
+E.chanlocs(end+1).labels = 'ECG'; E.chanlocs(end+1).labels = 'PPG';
+E = eeg_checkset(E);
 end
 
 % ------------------------------------------------------------------ cases

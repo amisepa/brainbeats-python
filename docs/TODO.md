@@ -89,7 +89,9 @@
   again after each change there). Not ported: plot_coupling, report_coupling's figure, the GUI,
   saving; clean_eeg=True runs step 0 only (no ASR, ICA): artifacts removed beforehand can
   be given as NaN samples.
-- The sample references (sample_ecg, sample_ecg_boot) are in the full set only.
+- The sample references (sample_ecg, sample_ecg_boot, sample_ppg) are in the full set only.
+- 'auto' regions: a channel without a location puts every channel into one region; MATLAB
+  leaves that channel out, with a warning, since 2026-12-17 (BrainBeats 9c62304). To port.
 - Issues found by the port, fixed in both (2026-12-14 to 16): the ECG reference's envelopes
   were single in MATLAB (comod with an ECG matched to ~1e-5 only; now 1e-6 like the rest); a
   flat channel as its own region (log10(0) = -Inf) dropped respiration from every model (flat

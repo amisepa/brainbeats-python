@@ -38,7 +38,7 @@ _AUX = ('ecg', 'ekg', 'ppg', 'aux', 'gsr', 'eda', 'eog', 'emg')
 
 
 def run_coupling(X, fs, beats=None, NN_t=None, NN=None, chanlocs=None, resp=None, ppg=None, ecg=None,
-                 synthetic=None, heart_signal='ecg', band_names=None, verbose=True, **options):
+                 synthetic=None, heart_signal='ecg', band_names=None, verbose=True, ppg_shift=None, **options):
     """Brain-heart coupling from arrays.
 
     X          (channels, samples) EEG (uV), filtered and cleaned; NaN where samples
@@ -55,6 +55,8 @@ def run_coupling(X, fs, beats=None, NN_t=None, NN=None, chanlocs=None, resp=None
     ecg        ECG channel (samples), for the reference of the comodulation coherence
     synthetic  per NN interval: synthetic beats inserted by clean_rr
     heart_signal  'ecg', 'ppg' or 'rr': a PPG's beats follow the QRS
+    ppg_shift  pulse arrival time (s) already taken off beats and NN_t (PPG); None:
+               the beats are the pulses, so the lags read as EEG-first by that delay
     options    brainbeats_process' names: coupling_regions, coupling_bands,
                coupling_cfa, coupling_grid, coupling_fs, coupling_window,
                coupling_maxlag, coupling_nboot, coupling_vascular, coupling_comod,
@@ -87,8 +89,8 @@ def run_coupling(X, fs, beats=None, NN_t=None, NN=None, chanlocs=None, resp=None
     sopt = dict(grid=p['coupling_grid'], fs_out=p['coupling_fs'], bands=bands, band_names=band_names,
                 regions='all' if chanlocs is None and p['coupling_regions'] == 'auto' else p['coupling_regions'],
                 cfa=p['coupling_cfa'], ppg=ppg, vascular=p['coupling_vascular'],
-                # pulse beats follow the QRS by 0.1-0.4 s
-                cfa_window=(-0.6, 0.6) if str(heart_signal).lower() == 'ppg' else (-0.3, 0.7))
+                # pulse beats not shifted back follow the QRS by 0.1-0.4 s
+                cfa_window=(-0.6, 0.6) if str(heart_signal).lower() == 'ppg' and ppg_shift is None else (-0.3, 0.7))
     S, Xc = get_coupling_series(X, fs, chanlocs, beats, NN_t, NN, resp, sopt, broadband=True)
     out = compute_coupling(S, dict(window=p['coupling_window'], maxlag=p['coupling_maxlag'],
                                    nboot=p['coupling_nboot']))          # direction: Granger causality
@@ -141,6 +143,13 @@ def pop_run_coupling(EEG, heart_signal='ecg', heart_channels=None, beat_latencie
     coupling_vascular  'pat' (pulse arrival time; ECG + PPG), 'pamp' (pulse
                     amplitude) or both: PPG series modelled with the heart period
     coupling_ppg    label of the PPG channel used next to an ECG (default 'auto')
+    ppg_detect_mode  PPG beat times: 'upslope' (default: steepest point of each
+                    pulse's rise), 'valleys' (onsets) or 'peaks' (get_rr)
+    ppg_transit     PPG: pulse arrival time taken off the beats, so that the beat grid
+                    sits on the heartbeats (ppg_transit_shift): 'default' (default:
+                    252 ms for the upslopes, 113 for the onsets, 407 for the peaks),
+                    'auto' (measured on an ECG channel of the file) or its label, a
+                    delay in ms, 'eeg' or 'off'
     and the other coupling_* options of run_coupling.
 
     Returns the coupling dict (see run_coupling), also stored in
@@ -183,6 +192,15 @@ def pop_run_coupling(EEG, heart_signal='ecg', heart_channels=None, beat_latencie
     if missing:
         raise ValueError(f"Heart channel(s) not found: {' '.join(missing)} ('heart_channels').")
     cardio = np.array([take(labels.index(w)) for w in want]) if want else None
+
+    # ECG channel measuring the pulse arrival time of a PPG ('ppg_transit')
+    transit, ecg_ref = options.get('ppg_transit'), None
+    if transit is not None and kind != 'ppg':
+        raise ValueError("'ppg_transit' only applies to 'heart_signal' 'ppg'.")
+    if isinstance(transit, str) and transit.lower() not in ('', 'off', 'default', 'eeg'):
+        i = next(iter(find(('ecg', 'ekg'))), None) if transit.lower() == 'auto' else named(transit)
+        if i is not None:                                 # missing: ppg_transit_shift stops
+            ecg_ref = {'chanlocs': [locs[i]], 'data': take(i)[None], 'srate': fs}
 
     # Respiration channel, and PPG next to an ECG
     rc = p['coupling_resp']
@@ -229,6 +247,8 @@ def pop_run_coupling(EEG, heart_signal='ecg', heart_channels=None, beat_latencie
     hp = {**options, 'heart_signal': kind, 'heart_channels': want, 'analysis': 'coupling'}
     if kind == 'rr':
         hp['beat_latencies'] = beat_latencies
+    if kind == 'ppg' and not hp.get('ppg_detect_mode'):
+        hp['ppg_detect_mode'] = 'upslope'
     heart = process_heart(data[:1] if cardio is None else cardio, want, fs, hp, verbose=verbose)
     beats = np.asarray(heart['hep_beats'], float).astype(int)
 
@@ -237,6 +257,18 @@ def pop_run_coupling(EEG, heart_signal='ecg', heart_channels=None, beat_latencie
     bb = EEG.setdefault('brainbeats', {})
     pre = bb.setdefault('preprocessings', {})
     pre.update(heart['preprocessings'])
+
+    # PPG: beats shifted back to the heartbeats by the pulse arrival time
+    NN_t, pulses, shift = heart['NN_t'], beats, None
+    pre.pop('ppg_transit', None)                          # of an earlier run
+    if kind == 'ppg':
+        from .run_hep import ppg_transit_shift
+        moved, info = ppg_transit_shift(hp, ecg_ref, X, fs, beats)
+        if 'shift' in info:
+            beats, shift = moved.astype(int), float(info.get('median', info.get('pat'))) / 1000
+            NN_t = NN_t - shift
+            pre['ppg_transit'] = info
+
     if clean_eeg:
         from .clean_eeg import clean_eeg_continuous
         warnings.warn("clean_eeg for the coupling analysis: filters, average reference and bad channels only; "
@@ -255,7 +287,14 @@ def pop_run_coupling(EEG, heart_signal='ecg', heart_channels=None, beat_latencie
                                        {'fs': fs, 'heart_signal': 'ppg'})
         ppg = {'onsets': onsets, 'raw': ppg_raw, 'sig': sig, 'window': (0.04, 0.5)}
     elif kind == 'ppg':
-        ppg = {'onsets': beats, 'raw': cardio[heart['channel']], 'sig': heart['sig'], 'window': (-0.02, 0.05)}
+        raw, lo, hi = cardio[heart['channel']], -0.02, 0.05        # onset from the beat (s): the beat itself
+        if str(hp['ppg_detect_mode']).lower() == 'upslope':
+            # Pulse amplitude and baseline are measured from the onsets: those of
+            # the clean beats, up to 0.3 s before each upslope
+            on = get_rr(raw, np.arange(raw.size) / fs * 1000, {**hp, 'fs': fs, 'ppg_detect_mode': 'valleys'})[2]
+            after = np.append(pulses, np.inf)[np.searchsorted(pulses, on)]
+            pulses, lo, hi = on[after <= on + 0.3 * fs], -0.32, 0.02
+        ppg = {'onsets': pulses, 'raw': raw, 'sig': heart['sig'], 'window': (lo + (shift or 0), hi + (shift or 0))}
 
     # Respiration: one or several proxies, all exogenous inputs
     resp = []
@@ -274,9 +313,9 @@ def pop_run_coupling(EEG, heart_signal='ecg', heart_channels=None, beat_latencie
         syn = None
     if verbose:
         print('Computing brain-heart coupling...')
-    out = run_coupling(X, fs, beats, heart['NN_t'], heart['NN'], xlocs, resp, ppg,
+    out = run_coupling(X, fs, beats, NN_t, heart['NN'], xlocs, resp, ppg,
                        ecg=cardio[heart['channel']] if kind == 'ecg' else None,
-                       synthetic=syn, heart_signal=kind, verbose=verbose,
+                       synthetic=syn, heart_signal=kind, verbose=verbose, ppg_shift=shift,
                        **{k: v for k, v in options.items() if k in DEFAULTS})
     bb['coupling'] = out
     return out

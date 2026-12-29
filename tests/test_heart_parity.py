@@ -108,6 +108,8 @@ def test_process_heart(path, capsys):
     params = {'heart_signal': opts['heart_signal']}
     if 'ectopic_rule' in opts:
         params['ectopic_rule'] = opts['ectopic_rule']
+    if 'ppg_detect_mode' in opts:
+        params['ppg_detect_mode'] = opts['ppg_detect_mode']
     data = np.atleast_2d(np.asarray(c['data'], float))
     labels = [str(s) for s in np.atleast_1d(c['labels'])]
     hp = {k: c['params'][k] for k in ('hrv_time', 'hrv_frequency', 'hrv_nonlinear',

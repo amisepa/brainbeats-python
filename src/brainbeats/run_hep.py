@@ -512,13 +512,15 @@ def ppg_transit_shift(params, CARDIO, X, fs, Rpeaks):
     """Shift PPG beats back to the heartbeats by the pulse arrival time, only
     when chosen, as brainbeats_process.m (main): 'ppg_transit'
       'off'     - (default) no shift: the HEP is locked to the pulses (warning);
+                  with params['analysis'] 'coupling', the default is 'default'
       'auto'    - estimated from the first ECG/EKG channel of CARDIO (stops
                   without one);
       a label   - estimated from that channel of CARDIO (stops if missing);
       a number  - that delay (ms);
-      'default' - default_pat: 113 ms to the pulse onsets, 407 ms to the
-                  systolic peaks (params['ppg_detect_mode']), the medians of
-                  64 ds003838 recordings at the finger (warning);
+      'default' - default_pat: 113 ms to the pulse onsets, 252 ms to the
+                  upslopes, 407 ms to the systolic peaks
+                  (params['ppg_detect_mode']), the medians of the ds003838
+                  recordings at the finger (warning for the HEP);
       'eeg'     - estimated from the cardiac field artifact of the EEG X (stops
                   when the artifact is not clear enough).
     The ECG is resampled to fs when CARDIO['srate'] differs. Rpeaks: 0-based
@@ -528,11 +530,12 @@ def ppg_transit_shift(params, CARDIO, X, fs, Rpeaks):
     MATLAB."""
     import numbers
     from .default_pat import default_pat
+    coup = str(params.get('analysis')).lower() == 'coupling'
     val = params.get('ppg_transit')
     if val is None or (isinstance(val, str) and not val):
-        val = 'off'
+        val = 'default' if coup else 'off'
     Rpeaks = np.asarray(Rpeaks, float)
-    pat_def, default = default_pat(params.get('ppg_detect_mode', 'valleys'))
+    pat_def, default = default_pat(params.get('ppg_detect_mode'))
     choices = ("set 'ppg_transit' to the delay in ms (e.g. measured with an ECG on the same "
                f"device and sensor site), or to 'default' for {pat_def:.0f} ms "
                f"({default['source']}).")
@@ -540,6 +543,10 @@ def ppg_transit_shift(params, CARDIO, X, fs, Rpeaks):
         pat, info = float(val), {'median': float(val), 'method': 'user'}
     else:
         mode = str(val).lower()
+        if mode == 'off' and coup:
+            warnings.warn('Coupling on the PPG pulses, which follow the heartbeats by ~110 ms (onsets) '
+                          'to ~410 ms (systolic peaks): lags read as EEG-first by that delay.')
+            return Rpeaks, {}
         if mode == 'off':
             warnings.warn('HEP time-locked to the PPG pulses, which follow the heartbeats by '
                           '~110 ms (onsets) to ~410 ms (systolic peaks) at the finger (pulse '
@@ -550,7 +557,10 @@ def ppg_transit_shift(params, CARDIO, X, fs, Rpeaks):
         if mode == 'default':
             pat = pat_def
             info = {k: v for k, v in default.items() if k != 'note'}
-            warnings.warn('Default pulse arrival time: ' + default['note'])
+            if coup:      # a constant shift of the slow series: an error of tens of ms barely matters
+                print('Coupling: ' + default['note'])
+            else:
+                warnings.warn('Default pulse arrival time: ' + default['note'])
             mode = None
         ecg = None
         if mode not in (None, 'eeg'):
@@ -562,7 +572,7 @@ def ppg_transit_shift(params, CARDIO, X, fs, Rpeaks):
                     raise ValueError(
                         "No ECG channel to measure the PPG pulse arrival time ('ppg_transit' "
                         f"'auto'): {choices} 'eeg' estimates it from the cardiac field artifact "
-                        "of the EEG (check it), and 'off' time-locks the HEP to the pulses.")
+                        "of the EEG (check it), and 'off' keeps the pulse times.")
             else:
                 idx = [i for i, lab in enumerate(labels) if lab.lower() == mode]
                 if not idx:
@@ -601,7 +611,7 @@ def ppg_transit_shift(params, CARDIO, X, fs, Rpeaks):
         Rpeaks = Rpeaks - shift
         Rpeaks = Rpeaks[Rpeaks >= 0]
         info['shift'] = shift
-        print(f'PPG beats shifted by -{pat:.0f} ms to estimate the heartbeat times for HEP '
+        print(f'PPG beats shifted by -{pat:.0f} ms to estimate the heartbeat times '
               f"({info.get('method', 'user')}).")
     return Rpeaks, info
 

@@ -1,11 +1,11 @@
 """Pulse arrival time (PAT) of the PPG on OpenNeuro ds003838, to choose the
-default shift of PPG beats for the HEP when no ECG was recorded.
+default shift of PPG beats when no ECG was recorded.
 
 For each resting recording with an ECG and a finger PPG (the ds003838 parity
 references: BB_PARITY_DIR/ds003838/ds_subXXX_ecg.mat and _ppg.mat, same
 samples), the R-peaks come from get_rr on the ECG and the PPG beats from
-get_rr on the PPG, once with pulse onsets ('valleys', the default) and once
-with systolic peaks ('peaks'); estimate_pat pairs each PPG beat with the
+get_rr on the PPG: pulse onsets ('valleys'), steepest points of the upstroke
+('upslope') and systolic peaks ('peaks'); estimate_pat pairs each PPG beat with the
 preceding R-peak (50-600 ms) and gives the median PAT of the recording.
 
 Prints aggregates only: the distribution of the recordings' medians, and how
@@ -55,14 +55,14 @@ def main():
             warnings.simplefilter('ignore')
             r = beats(e['x'], fs, heart_signal='ecg')
             out = []
-            for mode in ('valleys', 'peaks'):
+            for mode in ('valleys', 'upslope', 'peaks'):
                 b = beats(p['x'], fs, heart_signal='ppg', ppg_detect_mode=mode)
                 med, _, info = estimate_pat(r, b, fs)
                 out += [med, info['iqr'], info['nPaired'] / max(info['nPPG'], 1)]
         rows.append(out)
     a = np.array(rows, float)
     print(f'{len(a)} recordings (ds003838, rest, ECG and finger PPG)')
-    for j, mode in ((0, 'onsets (valleys, default)'), (3, 'systolic peaks')):
+    for j, mode in ((0, 'onsets (valleys)'), (3, 'upslopes'), (6, 'systolic peaks')):
         med, iqr, paired = a[:, j], a[:, j + 1], a[:, j + 2]
         ok = np.isfinite(med) & (paired >= 0.5)
         m = med[ok]

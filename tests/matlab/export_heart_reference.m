@@ -56,6 +56,10 @@ switch part
         run_case(outDir, 'sample_ecg_noflip', 'ecg', -ecg, fs, struct('ecg_flip_signal', false));
         run_case(outDir, 'sample_ecg_nosearchback', 'ecg', ecg, fs, struct('ecg_searchback', false, 'ecg_peakthresh', 0.5));
         run_case(outDir, 'sample_ppg_peaks', 'ppg', ppg, fs, struct('ppg_detect_mode', 'peaks'));
+        run_case(outDir, 'sample_ppg_upslope', 'ppg', ppg, fs, struct('ppg_detect_mode', 'upslope'));
+        run_case(outDir, 'sample_ppg_upslope_inverted', 'ppg', -ppg, fs, struct('ppg_detect_mode', 'upslope'));
+        [pp, qq] = rat(128/fs);
+        run_case(outDir, 'sample_ppg_upslope_128Hz', 'ppg', resample(ppg - mean(ppg), pp, qq) + mean(ppg), 128, struct('ppg_detect_mode', 'upslope'));
         for m = {'mad' 'std' 'trimmean'}
             run_case(outDir, ['sample_ppg_' m{1}], 'ppg', ppg, fs, struct('ppg_height_method', m{1}));
         end
@@ -86,6 +90,7 @@ switch part
         c = find(strcmpi({E.chanlocs.labels}, 'PPG'), 1);
         if ~isempty(c)
             run_case(outDir, 'sub047_ppg', 'ppg', double(E.data(c, :)), E.srate, struct());
+            run_case(outDir, 'sub047_ppg_upslope', 'ppg', double(E.data(c, :)), E.srate, struct('ppg_detect_mode', 'upslope'));
         end
 
     case 'ds003838'
@@ -114,6 +119,8 @@ switch part
             'vis_cleaning',false,'vis_outputs',false,'save',false};
         run_e2e(outDir, 'e2e_ecg', pop_select(L,'channel',{'ECG'}), [{'heart_signal','ecg','heart_channels',{'ECG'}} common]);
         run_e2e(outDir, 'e2e_ppg', pop_select(L,'channel',{'PPG'}), [{'heart_signal','ppg','heart_channels',{'PPG'}} common]);
+        run_e2e(outDir, 'e2e_ppg_valleys', pop_select(L,'channel',{'PPG'}), ...
+            [{'heart_signal','ppg','heart_channels',{'PPG'},'ppg_detect_mode','valleys'} common]);
         run_e2e(outDir, 'e2e_ecg_ratio', pop_select(L,'channel',{'ECG'}), ...
             [{'heart_signal','ecg','heart_channels',{'ECG'},'ectopic_rule','ratio'} common]);
         E2 = pop_select(L,'channel',{'ECG'});

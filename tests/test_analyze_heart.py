@@ -31,6 +31,8 @@ def test_e2e_matches_matlab(path):
           'hrv_overlap': p['hrv_overlap']}
     if 'ectopic_rule' in opts:
         kw['ectopic_rule'] = opts['ectopic_rule']
+    if 'ppg_detect_mode' in opts:
+        kw['ppg_detect_mode'] = opts['ppg_detect_mode']
     data = np.atleast_2d(np.asarray(c['data'], float))
     labels = [str(s) for s in np.atleast_1d(c['labels'])]
     hrv = tuple(d for d in DOMAINS if bool(p[f'hrv_{d}']))
@@ -89,6 +91,22 @@ def test_synthetic_ppg():
     assert res.hrv == {}
     assert abs(res.nn.size - (beats.size - 1)) <= 1
     assert abs(np.mean(res.nn) - np.mean(np.diff(beats))) < 0.002
+
+
+def test_ppg_upslope_is_the_default():
+    """analyze_heart and run_features time a PPG at the upslopes; 'valleys' on request."""
+    from brainbeats.run_features import run_features
+    beats = beat_times(120, 3)
+    x = ppg(beats, int(120 * FS), 4)
+    res = analyze_heart(x, FS, 'ppg', hrv=False)
+    up = analyze_heart(x, FS, 'ppg', hrv=False, ppg_detect_mode='upslope')
+    on = analyze_heart(x, FS, 'ppg', hrv=False, ppg_detect_mode='valleys')
+    assert res.params['ppg_detect_mode'] == 'upslope'
+    np.testing.assert_array_equal(res.beats, up.beats)
+    assert np.median(res.beats - on.beats) > 0.03 * FS
+    F, p = run_features(ECG=x, params={'heart_signal': 'ppg', 'fs': FS, 'hrv_time': True})
+    assert p['ppg_detect_mode'] == 'upslope'
+    np.testing.assert_array_equal(F['heart']['NN'], res.nn)
 
 
 def test_channel_choice():

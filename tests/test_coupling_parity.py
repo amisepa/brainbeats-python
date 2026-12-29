@@ -32,7 +32,9 @@ from heart_reference import case_files, load_case
 FILES = case_files('coupling')
 INPUT = [f for f in FILES if f.stem == 'input_sim']
 SIM = [f for f in FILES if f.stem.startswith('sim_')]
-SAMPLE = [f for f in FILES if f.stem.startswith('sample_')]
+SAMPLE = [f for f in FILES if f.stem.startswith('sample_ecg')]
+SAMPLE_PPG = [f for f in FILES if f.stem.startswith('sample_ppg')]
+POP = [f for f in FILES if f.stem.startswith('pop_')]
 ENGINE = [f for f in FILES if f.stem == 'engine']
 
 RTOL = 1e-6
@@ -383,3 +385,79 @@ def test_pop_run_coupling_runs():
     assert C['report'][0].startswith('Data: ')
     with pytest.raises(ValueError, match='needs an ECG'):
         pop_run_coupling(EEG, heart_signal='ppg', heart_channels=['PPG'], coupling_resp='ecg', verbose=False)
+
+
+# ------------------------------------------------------------------ coupling from a PPG
+def _sim_dataset(names=('ECG', 'PPG')):
+    """The simulated recording as an EEGLAB dataset (single precision, as in MATLAB)."""
+    d, X, sig, locs = sim_input()
+    data = np.vstack([X] + [sig[n.lower()] for n in names]).astype(np.float32)
+    return d, {'data': data, 'srate': float(d['fs']), 'chanlocs': locs + [{'labels': n} for n in names],
+               'nbchan': data.shape[0], 'pnts': data.shape[1], 'event': []}
+
+
+def _ppg_kw(case):
+    a = list(np.atleast_1d(case['args']))
+    kw = dict(zip(a[::2], a[1::2]))
+    return {k: v for k, v in kw.items() if k.startswith(('coupling_', 'ppg_'))}
+
+
+def _compare_ppg(EEG, case):
+    """pop_run_coupling against brainbeats_process, from the raw PPG."""
+    out = pop_run_coupling(EEG, heart_signal='ppg', heart_channels=['PPG'], verbose=False, **_ppg_kw(case))
+    pre, ref = EEG['brainbeats']['preprocessings'], case['preprocessings']
+    np.testing.assert_allclose(pre['NN'], ref['NN'], rtol=0, atol=1e-9)
+    assert ('ppg_transit' in pre) == ('ppg_transit' in ref)
+    if 'ppg_transit' in ref:
+        assert pre['ppg_transit']['median'] == pytest.approx(ref['ppg_transit']['median'], abs=1e-9)
+        assert pre['ppg_transit']['method'] == ref['ppg_transit']['method']
+    D = _compare_coupling(out, case['coupling'])
+    assert not D.fail, '\n'.join(D.fail[:30])
+
+
+@pytest.mark.skipif(not (INPUT and POP), reason='no pop_* coupling references')
+@pytest.mark.parametrize('path', POP, ids=lambda f: f.stem)
+def test_ppg_matches_matlab(path):
+    """End to end from the PPG: upslopes or onsets, shifted back by the default or
+    the measured pulse arrival time or not, with the PPG-derived respiration."""
+    _compare_ppg(_sim_dataset()[1], load_case(path))
+
+
+@pytest.mark.skipif(not SAMPLE_PPG, reason='no sample_ppg reference (full set only)')
+def test_sample_ppg_matches_matlab():
+    case = load_case(SAMPLE_PPG[0])
+    _compare_ppg(_sample(case)[0], case)
+
+
+@pytest.mark.skipif(not INPUT, reason='no input_sim.mat')
+@pytest.mark.filterwarnings('ignore::UserWarning')
+def test_ppg_beat_grid_on_the_heartbeats():
+    """The PPG's beat grid sits on the heartbeats once shifted by the measured
+    delay, about that delay late without the shift; the PPG-derived respiration
+    is found either way (a window that did not move with the beats lost it)."""
+    kw = dict(heart_signal='ppg', heart_channels=['PPG'], coupling_nboot=0, coupling_comod=False,
+              coupling_regions='all', verbose=False)
+    late, resp = {}, {}
+    for mode in ('upslope', 'valleys'):
+        for transit in ('auto', 'off'):
+            d, EEG = _sim_dataset()
+            S = pop_run_coupling(EEG, ppg_detect_mode=mode, ppg_transit=transit, **kw)['series']
+            true = np.asarray(d['beats'], float) / float(d['fs'])
+            late[mode, transit] = np.median([x - true[np.argmin(np.abs(true - x))] for x in S['t']])
+            assert S['resp_source'] == 'ppg_riiv+ppg_riav'
+            assert np.isfinite(S['resp']).mean() > 0.95
+            np.testing.assert_allclose(S['cfa']['window'], (-0.6, 0.6) if transit == 'off' else (-0.3, 0.7))
+            resp[mode, transit] = S['resp']
+    for mode in ('upslope', 'valleys'):
+        assert abs(late[mode, 'auto']) < 0.02 and late[mode, 'off'] > 0.1
+        k = np.isfinite(resp[mode, 'auto']).all(axis=0) & np.isfinite(resp[mode, 'off']).all(axis=0)
+        np.testing.assert_allclose(resp[mode, 'auto'][:, k], resp[mode, 'off'][:, k], rtol=1e-12)
+
+
+@pytest.mark.skipif(not INPUT, reason='no input_sim.mat')
+def test_ppg_transit_refused():
+    EEG = _sim_dataset(('PPG',))[1]
+    with pytest.raises(ValueError, match='No ECG channel'):
+        pop_run_coupling(EEG, heart_signal='ppg', ppg_transit='auto', verbose=False)
+    with pytest.raises(ValueError, match="only applies to 'heart_signal' 'ppg'"):
+        pop_run_coupling(_sim_dataset()[1], heart_signal='ecg', ppg_transit='default', verbose=False)

@@ -24,6 +24,8 @@ def run_features(ECG=None, EEG=None, NN=None, NN_times=None, params=None):
     ECG: (n_channels x n) heart signal(s), ECG or PPG ('heart_signal',
          default 'ecg'): beats, SQI and RR cleaning as brainbeats_process
          (process_heart; the channel with the fewest abnormal beats is kept).
+         PPG beats are timed at the steepest point of each pulse's rise
+         unless 'ppg_detect_mode' is set (get_rr).
     NN/NN_times: NN intervals and their times (s) instead, taken as clean
          (as 'heart_signal' 'rr' in MATLAB: no cleaning).
     EEG: (nEEG x n) data uV; params: dict with keys:
@@ -48,6 +50,8 @@ def run_features(ECG=None, EEG=None, NN=None, NN_times=None, params=None):
             hp = dict(params)
             hp.setdefault('heart_signal', 'ecg')
             from_beats = str(hp['heart_signal']).lower() == 'rr'
+            if str(hp['heart_signal']).lower() == 'ppg' and not hp.get('ppg_detect_mode'):
+                hp['ppg_detect_mode'] = params['ppg_detect_mode'] = 'upslope'
             if ECG is None and not from_beats:
                 raise ValueError('run_features: HRV needs a heart signal, NN input or '
                                  "'heart_signal' 'rr' with 'beat_latencies'.")

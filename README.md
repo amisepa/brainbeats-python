@@ -17,7 +17,7 @@ brain-heart research. It provides:
 3. **Real time**: heartbeats, NN intervals and heart rhythm coherence from an ECG or R-R
    intervals streamed chunk by chunk (Python only).
 
-**Status, version 0.2 (alpha).** The heart and HRV side gives the same results as the
+**Status, version 0.3 (alpha).** The heart and HRV side gives the same results as the
 MATLAB plugin on the parity references: BrainBeats' sample recording, 64 ECG and PPG
 recordings of ds003838 and 48 MIT-BIH records (beats, signal quality, NN intervals, HRV
 features, heart rhythm coherence). The EEG features and the HEP steps after the EEG cleaning
@@ -236,6 +236,10 @@ print('\n'.join(C['report']))
 - Respiration: a channel labelled resp/rsp/breath when there is one, otherwise derived from
   the ECG (R-S amplitude) or the PPG (`coupling_resp`). The cardiac field is removed from
   the EEG before the band powers (`coupling_cfa`).
+- From a PPG (`heart_signal='ppg'`): the pulses are timed at the steepest point of their
+  rise and shifted back to the heartbeats by the default pulse arrival time (252 ms;
+  `ppg_transit='auto'` measures it on an ECG channel, `'off'` leaves the pulses as they
+  are).
 
 On `sub-047_rest.set` (about 40 s), no EEG-heart link survives the corrections; the report
 says so, and lists the three found only before correction. The tables are lists of dicts
@@ -322,6 +326,11 @@ Options keep the MATLAB names (`ecg_peakthresh`, `ppg_detect_mode`, `ectopic_rul
 there too, one module per MATLAB function: `get_rr`, `clean_rr`, `get_sqi_ecg`,
 `get_sqi_ppg`, `get_hrv_features`, `get_hrv_coherence`, `run_features` (HRV from beat times
 with `heart_signal='rr'`). Sample indices are 0-based.
+
+A PPG is timed at the steepest point of each pulse's rise (`ppg_detect_mode='upslope'`), as
+in the MATLAB plugin since December 2026: on 62 recordings of ds003838, the pulse intervals
+follow the ECG's RR intervals more closely than from the pulse onsets (`'valleys'`, the
+default up to 0.2.1 and still the HEP's). HRV values from a PPG change slightly with it.
 
 ## Real time
 
